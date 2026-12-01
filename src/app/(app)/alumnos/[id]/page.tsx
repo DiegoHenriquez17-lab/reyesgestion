@@ -4,13 +4,14 @@ import { requerirUsuario } from "@/server/auth/sesion";
 import { obtenerFichaAlumno } from "@/server/modulos/alumnos";
 import { hoy } from "@/server/fechas";
 import { AccionConMotivo, BotonAccion } from "@/components/ui/acciones";
+import { BotonEnviar, Campo, Formulario } from "@/components/ui/formularios";
 import { Aviso, BotonEnlace, DatoFicha, EncabezadoPagina, Indicador, Insignia, Pesos, Tarjeta } from "@/components/ui/basicos";
 import { EstadoMensualidadInsignia, EstadoPagoInsignia } from "@/components/ui/estados";
 import { ESTADO_ALUMNO_ETIQUETA, MEDIO_PAGO_ETIQUETA } from "@/lib/constantes";
 import { formatearFecha, formatearFechaHora, formatearPeriodo, formatearPesos, nombreCompleto } from "@/lib/formato";
 import { formatearRut } from "@/lib/rut";
 import { accionCambiarEstadoMensualidad } from "../../mensualidades/acciones";
-import { accionAgregarResponsable, accionQuitarResponsable } from "../acciones";
+import { accionAdjuntarAlumno, accionAgregarResponsable, accionContinuidad2027, accionEliminarAlumno, accionQuitarResponsable } from "../acciones";
 import { FormularioResponsable } from "./formulario-responsable";
 
 export default async function FichaAlumno({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ creado?: string }> }) {
@@ -19,7 +20,7 @@ export default async function FichaAlumno({ params, searchParams }: { params: Pr
   const sp = await searchParams;
   const ficha = await obtenerFichaAlumno(Number(id));
   if (!ficha) notFound();
-  const { alumno, resumen } = ficha;
+  const { alumno, estadoVigente, resumen } = ficha;
   const p = alumno.persona;
   const hoyStr = hoy();
   const puedeEditar = usuario.rol !== "consulta";
@@ -35,7 +36,7 @@ export default async function FichaAlumno({ params, searchParams }: { params: Pr
         descripcion={
           <span className="flex flex-wrap items-center gap-2">
             {p.rut && <span>{formatearRut(p.rut)}</span>}
-            <Insignia color={alumno.estado === "activo" ? "verde" : "gris"}>{ESTADO_ALUMNO_ETIQUETA[alumno.estado]}</Insignia>
+            <Insignia color={estadoVigente === "activo" ? "verde" : "gris"}>{ESTADO_ALUMNO_ETIQUETA[estadoVigente]}</Insignia>
             {alumno.bus && <Insignia color="azul">Bus {alumno.bus.numero}</Insignia>}
             {alumno.servicio && <Insignia>{alumno.servicio.nombre}</Insignia>}
           </span>
@@ -59,7 +60,7 @@ export default async function FichaAlumno({ params, searchParams }: { params: Pr
         <Indicador etiqueta="Deuda vencida" valor={formatearPesos(resumen.deudaVencida)} detalle={`${resumen.mesesVencidos} mes(es)`} color={resumen.deudaVencida > 0 ? "rojo" : "verde"} />
         <Indicador etiqueta="Por vencer" valor={formatearPesos(resumen.porVencer)} color="amarillo" />
         <Indicador etiqueta="Total pagado" valor={formatearPesos(resumen.totalPagado)} color="verde" />
-        <Indicador etiqueta="Tarifa mensual" valor={formatearPesos(alumno.tarifaMensual)} detalle={alumno.diaVencimiento ? `Vence el día ${alumno.diaVencimiento}` : "Vencimiento general"} />
+        <Indicador etiqueta="Tarifa mensual" valor={alumno.tarifaMensual == null ? "Sin definir" : formatearPesos(alumno.tarifaMensual)} detalle={alumno.diaVencimiento ? `Vence el día ${alumno.diaVencimiento}` : "Vencimiento general"} />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-3">
@@ -219,6 +220,19 @@ export default async function FichaAlumno({ params, searchParams }: { params: Pr
         </div>
 
         <div className="space-y-6">
+          <Tarjeta titulo="¿Continúa en 2027?">
+            <p className="mb-3 text-sm text-slate-700">
+              {alumno.continua2027 == null ? "Pendiente de confirmar" : alumno.continua2027 ? "Sí, continúa" : "No, no continúa"}
+            </p>
+            {puedeEditar && (
+              <div className="flex flex-wrap gap-2">
+                <BotonAccion accion={accionContinuidad2027.bind(null, alumno.id)} ocultos={{ continua2027: "si" }} variante={alumno.continua2027 === true ? "exito" : "secundario"}>Sí</BotonAccion>
+                <BotonAccion accion={accionContinuidad2027.bind(null, alumno.id)} ocultos={{ continua2027: "no" }}
+                  variante={alumno.continua2027 === false ? "peligro" : "secundario"}
+                  confirmar="¿Confirmar que el alumno deja de estar vigente el 1 de enero de 2027? Se conserva su historial.">No</BotonAccion>
+              </div>
+            )}
+          </Tarjeta>
           <Tarjeta titulo="Datos">
             <dl className="grid grid-cols-2 gap-3">
               <DatoFicha etiqueta="Teléfono">{p.telefono}</DatoFicha>
@@ -258,7 +272,7 @@ export default async function FichaAlumno({ params, searchParams }: { params: Pr
                         {r.esPagador && <Insignia color="verde">Pagador</Insignia>}
                         {r.parentesco && <Insignia>{r.parentesco}</Insignia>}
                       </div>
-                      <p className="text-xs text-slate-500">{[r.persona.rut && formatearRut(r.persona.rut), r.persona.telefono].filter(Boolean).join(" · ")}</p>
+                      <p className="text-xs text-slate-500">{[r.persona.rut && formatearRut(r.persona.rut), r.persona.telefono, r.persona.email].filter(Boolean).join(" · ")}</p>
                     </div>
                     {puedeEditar && (
                       <BotonAccion accion={accionQuitarResponsable.bind(null, alumno.id, r.id)} variante="fantasma" confirmar="¿Quitar a esta persona de los responsables?">
@@ -286,7 +300,21 @@ export default async function FichaAlumno({ params, searchParams }: { params: Pr
                 ))}
               </ul>
             )}
+            {puedeEditar && (
+              <div className="mt-3 border-t border-slate-200 pt-3">
+                <Formulario accion={accionAdjuntarAlumno.bind(null, alumno.id)}>
+                  <Campo etiqueta="Archivo" nombre="archivo" type="file" accept=".pdf,.docx,.xlsx,.csv,.jpg,.jpeg,.png,.webp" required />
+                  <BotonEnviar tamano="sm">Adjuntar documento</BotonEnviar>
+                </Formulario>
+              </div>
+            )}
           </Tarjeta>
+          {usuario.rol === "admin" && (
+            <Tarjeta titulo="Administrar ficha">
+              <AccionConMotivo accion={accionEliminarAlumno.bind(null, alumno.id)} texto="Eliminar ficha" variante="peligro"
+                titulo="La ficha saldrá del listado. Se conservarán los pagos y el historial." textoConfirmar="Eliminar ficha" />
+            </Tarjeta>
+          )}
         </div>
       </div>
     </>

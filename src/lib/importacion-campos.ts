@@ -20,6 +20,7 @@ export const CAMPOS_IMPORTACION: Record<DestinoImportacion, CampoImportacion[]> 
     { clave: "alumno_apellidos", etiqueta: "Apellidos del alumno", sinonimos: ["apellidos", "apellido", "apellidos alumno"] },
     { clave: "alumno_rut", etiqueta: "RUT del alumno", sinonimos: ["rut", "rut alumno", "run", "rut del alumno", "rut estudiante"] },
     { clave: "alumno_telefono", etiqueta: "Teléfono del alumno", sinonimos: ["telefono alumno", "fono alumno", "celular alumno"] },
+    { clave: "alumno_email", etiqueta: "Correo del alumno", sinonimos: ["correo alumno", "email alumno", "mail alumno", "correo del alumno"] },
     { clave: "direccion", etiqueta: "Domicilio", sinonimos: ["direccion", "domicilio", "dir", "direccion alumno", "lugar de retiro", "retiro"] },
     { clave: "comuna", etiqueta: "Comuna", sinonimos: ["comuna", "ciudad", "sector"] },
     { clave: "establecimiento", etiqueta: "Colegio / establecimiento", sinonimos: ["colegio", "establecimiento", "escuela", "liceo"] },
@@ -32,10 +33,12 @@ export const CAMPOS_IMPORTACION: Record<DestinoImportacion, CampoImportacion[]> 
       sinonimos: ["valor", "tarifa", "mensualidad", "monto", "precio", "valor mensual", "cuota", "arancel"],
     },
     { clave: "dia_vencimiento", etiqueta: "Día de vencimiento", sinonimos: ["dia vencimiento", "vencimiento", "dia pago", "dia de pago"] },
+    { clave: "fecha_ingreso", etiqueta: "Fecha de ingreso", sinonimos: ["fecha ingreso", "fecha de ingreso", "fecha matricula", "fecha de matricula"] },
+    { clave: "fecha_retiro", etiqueta: "Fecha de retiro", sinonimos: ["fecha retiro", "fecha de retiro", "fecha baja"] },
     {
       clave: "apoderado_nombre",
       etiqueta: "Apoderado (nombre completo)",
-      sinonimos: ["apoderado", "nombre apoderado", "apoderado titular", "madre", "padre", "tutor", "responsable"],
+      sinonimos: ["apoderado", "nombre apoderado", "nombre del apoderado", "apoderado titular", "madre", "padre", "tutor", "responsable"],
     },
     { clave: "apoderado_rut", etiqueta: "RUT del apoderado", sinonimos: ["rut apoderado", "rut del apoderado", "rut madre", "rut padre"] },
     {
@@ -83,8 +86,20 @@ export const CAMPOS_IMPORTACION: Record<DestinoImportacion, CampoImportacion[]> 
 export function proponerMapeo(columnas: string[], destino: DestinoImportacion): Record<string, string | null> {
   const campos = CAMPOS_IMPORTACION[destino];
   const usados = new Set<string>();
-  const mapeo: Record<string, string | null> = {};
-  const norm = (s: string) => normalizarTexto(s).replace(/[°º#.:]/g, "").replace(/\s+/g, " ").trim();
+  const mapeo: Record<string, string | null> = Object.create(null);
+  const norm = (s: string) => normalizarTexto(s.replace(/\s*\(\d+\)$/, "")).replace(/[°º#.:]/g, "").replace(/\s+/g, " ").trim();
+  if (destino === "alumnos") {
+    const nombres = columnas.map(norm);
+    const alumno = nombres.findIndex((columna) => /\b(alumno|estudiante|pasajero)\b/.test(columna) && !/\b(rut|run|fono|telefono|correo|email)\b/.test(columna));
+    const apoderado = nombres.findIndex((columna) => /\b(apoderado|madre|padre|tutor|responsable)\b/.test(columna) && !/\b(rut|run|fono|telefono|correo|email)\b/.test(columna));
+    if (alumno >= 0 && apoderado >= 0 && !nombres.some((columna) => /\b(rut|run)\b.*\b(apoderado|padre|madre|tutor|responsable)\b/.test(columna))) {
+      const rut = nombres.findIndex((columna, i) => /^(rut|run)$/.test(columna) && i > apoderado && (alumno < apoderado || i < alumno));
+      if (rut >= 0) {
+        mapeo[columnas[rut]] = "apoderado_rut";
+        usados.add("apoderado_rut");
+      }
+    }
+  }
 
   // 1ª pasada: coincidencia exacta; 2ª pasada: la columna contiene el sinónimo
   for (const pasada of [1, 2]) {

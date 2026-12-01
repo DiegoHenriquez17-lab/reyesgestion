@@ -36,6 +36,13 @@
       "when": 1795574648755,
       "tag": "0004_operaciones",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796090310446,
+      "tag": "0005_continuidad_y_fichas_alumnos",
+      "breakpoints": true
     }
   ]
 }

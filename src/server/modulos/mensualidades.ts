@@ -8,6 +8,7 @@ import { ErrorNegocio } from "@/server/errores";
 import { fechaVencimiento } from "@/lib/fechas";
 import { formatearPeriodo, formatearPesos, nombreCompleto } from "@/lib/formato";
 import type { EstadoMensualidad } from "@/lib/constantes";
+import { estadoAlumnoEn } from "./alumnos";
 
 /**
  * Genera las mensualidades de un periodo para los alumnos activos con tarifa > 0
@@ -19,11 +20,11 @@ export async function generarMensualidades(ctx: Contexto, periodo: string, alumn
     await exigirMotivoSiCerrado(tx, [periodo], null);
     const diaGeneral = await leerConfig("cobranza.dia_vencimiento", tx);
     const candidatos = await tx
-      .select({ id: alumnos.id, tarifa: alumnos.tarifaMensual, dia: alumnos.diaVencimiento })
+      .select({ id: alumnos.id, tarifa: sql<number>`${alumnos.tarifaMensual}`, dia: alumnos.diaVencimiento })
       .from(alumnos)
       .where(
         and(
-          eq(alumnos.estado, "activo"),
+          eq(estadoAlumnoEn(periodo), "activo"),
           isNull(alumnos.eliminadoEn),
           sql`${alumnos.tarifaMensual} > 0`,
           sql`(${alumnos.fechaIngreso} is null or ${alumnos.fechaIngreso} <= (${periodo}::date + interval '1 month' - interval '1 day'))`,
@@ -171,7 +172,7 @@ export async function alumnosSinMensualidad(periodo: string) {
     .innerJoin(personas, eq(personas.id, alumnos.personaId))
     .where(
       and(
-        eq(alumnos.estado, "activo"),
+        eq(estadoAlumnoEn(periodo), "activo"),
         isNull(alumnos.eliminadoEn),
         sql`not exists (select 1 from ${mensualidades} m where m.alumno_id = ${alumnos.id} and m.periodo = ${periodo})`,
       ),

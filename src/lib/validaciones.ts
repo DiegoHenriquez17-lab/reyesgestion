@@ -76,7 +76,7 @@ export const esquemaAlumno = z.object({
   curso: textoOpcional,
   busId: idOpcional,
   servicioId: idOpcional,
-  tarifaMensual: monto,
+  tarifaMensual: z.preprocess((v) => typeof v === "string" && v.trim() === "" ? null : v, monto.nullish().transform((v) => v ?? null)),
   diaVencimiento: z
     .union([z.coerce.number().int().min(1).max(31), z.literal(""), z.null()])
     .optional()

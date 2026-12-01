@@ -30,6 +30,36 @@ import { nombreCompleto } from "@/lib/formato";
 import type { EstadoAlumno } from "@/lib/constantes";
 import { actualizarPersona, crearPersona, obtenerOCrearPersona, obtenerPersona } from "./personas";
 
+export const INICIO_CONTINUIDAD_2027 = "2027-01-01";
+
+export function estadoAlumnoEn(fecha: string) {
+  if (fecha < INICIO_CONTINUIDAD_2027) return sql<EstadoAlumno>`${alumnos.estado}`;
+  return sql<EstadoAlumno>`case when ${alumnos.continua2027} is false then 'retirado' else ${alumnos.estado} end`;
+}
+
+export async function registrarContinuidad2027(ctx: Contexto, id: number, continua: boolean) {
+  return db.transaction(async (tx) => {
+    const [antes] = await tx.select().from(alumnos).where(and(eq(alumnos.id, id), isNull(alumnos.eliminadoEn))).for("update");
+    if (!antes) throw new ErrorNegocio("El alumno no existe.");
+    if (antes.continua2027 === continua) return;
+    await tx.update(alumnos).set({ continua2027: continua }).where(eq(alumnos.id, id));
+    await auditar(tx, ctx, {
+      accion: "continuidad_2027", entidad: "alumno", entidadId: id, resumen: continua ? "Continúa en 2027" : "No continúa en 2027",
+      antes: { continua2027: antes.continua2027 }, despues: { continua2027: continua },
+    });
+  });
+}
+
+export async function eliminarFichaAlumno(ctx: Contexto, id: number, motivo: string) {
+  if (motivo.trim().length < 3) throw new ErrorNegocio("Indica el motivo.");
+  return db.transaction(async (tx) => {
+    const [antes] = await tx.select().from(alumnos).where(and(eq(alumnos.id, id), isNull(alumnos.eliminadoEn))).for("update");
+    if (!antes) throw new ErrorNegocio("El alumno no existe.");
+    const [despues] = await tx.update(alumnos).set({ eliminadoEn: new Date() }).where(eq(alumnos.id, id)).returning();
+    await auditar(tx, ctx, { accion: "eliminar", entidad: "alumno", entidadId: id, resumen: "Ficha de alumno cerrada", antes, despues, motivo });
+  });
+}
+
 export type EntradaNuevoAlumno = {
   personaId?: number | null;
   persona?: DatosPersona;
@@ -165,13 +195,17 @@ export type FiltrosAlumnos = {
   busId?: number;
   servicioId?: number;
   estado?: EstadoAlumno | "todos";
+  continuidad?: "pendiente" | "si" | "no";
   soloConDeuda?: boolean;
 };
 
 /** Listado con bus, servicio, apoderado titular y deuda vencida. */
 export async function listarAlumnos(f: FiltrosAlumnos = {}) {
+  const hoyStr = hoy();
+  const estado = estadoAlumnoEn(hoyStr);
   const condiciones: (SQL | undefined)[] = [isNull(alumnos.eliminadoEn)];
-  if (f.estado && f.estado !== "todos") condiciones.push(eq(alumnos.estado, f.estado));
+  if (f.estado && f.estado !== "todos") condiciones.push(eq(estado, f.estado));
+  if (f.continuidad) condiciones.push(f.continuidad === "pendiente" ? isNull(alumnos.continua2027) : eq(alumnos.continua2027, f.continuidad === "si"));
   if (f.busId) condiciones.push(eq(alumnos.busId, f.busId));
   if (f.servicioId) condiciones.push(eq(alumnos.servicioId, f.servicioId));
   if (f.q) {
@@ -184,7 +218,6 @@ export async function listarAlumnos(f: FiltrosAlumnos = {}) {
       ),
     );
   }
-  const hoyStr = hoy();
   const deuda = sql<number>`coalesce((select sum(m.monto - m.monto_pagado) from ${mensualidades} m
       where m.alumno_id = ${alumnos.id} and m.estado in ('pendiente','parcial') and m.fecha_vencimiento < ${hoyStr}), 0)::int`;
   const mesesDeuda = sql<number>`(select count(*) from ${mensualidades} m
@@ -203,7 +236,8 @@ export async function listarAlumnos(f: FiltrosAlumnos = {}) {
       telefono: personas.telefono,
       establecimiento: alumnos.establecimiento,
       curso: alumnos.curso,
-      estado: alumnos.estado,
+      estado,
+      continua2027: alumnos.continua2027,
       tarifaMensual: alumnos.tarifaMensual,
       busNumero: buses.numero,
       servicioNombre: servicios.nombre,
@@ -323,7 +357,8 @@ export async function obtenerFichaAlumno(id: number) {
       .reduce((s, m) => s + m.monto - m.montoPagado, 0),
   };
 
-  return { alumno, mensualidades: listaMensualidades, aplicaciones, pagos: pagosAlumno, documentos: docs, historial, resumen };
+  const estadoVigente = hoyStr >= INICIO_CONTINUIDAD_2027 && alumno.continua2027 === false ? "retirado" : alumno.estado;
+  return { alumno, estadoVigente, mensualidades: listaMensualidades, aplicaciones, pagos: pagosAlumno, documentos: docs, historial, resumen };
 }
 
 /** Mensualidades con saldo de un alumno, de la más antigua a la más nueva. */
@@ -339,7 +374,7 @@ export async function contarAlumnosActivos() {
   const [r] = await db
     .select({ total: sql<number>`count(*)::int` })
     .from(alumnos)
-    .where(and(eq(alumnos.estado, "activo"), isNull(alumnos.eliminadoEn)));
+    .where(and(eq(estadoAlumnoEn(hoy()), "activo"), isNull(alumnos.eliminadoEn)));
   return r?.total ?? 0;
 }
 

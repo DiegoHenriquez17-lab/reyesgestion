@@ -2,25 +2,27 @@ import Link from "next/link";
 import { requerirUsuario } from "@/server/auth/sesion";
 import { listarAlumnos } from "@/server/modulos/alumnos";
 import { listarBuses, listarServicios } from "@/server/modulos/catalogos";
-import { BotonEnlace, EncabezadoPagina, EstadoVacio, Insignia, Pesos } from "@/components/ui/basicos";
+import { Aviso, BotonEnlace, EncabezadoPagina, EstadoVacio, Insignia, Pesos } from "@/components/ui/basicos";
 import { ESTADOS_ALUMNO, ESTADO_ALUMNO_ETIQUETA, type EstadoAlumno } from "@/lib/constantes";
 import { nombreCompleto } from "@/lib/formato";
 import { formatearRut } from "@/lib/rut";
 
 export const metadata = { title: "Alumnos" };
 
-type Filtros = { q?: string; bus?: string; servicio?: string; estado?: string; deuda?: string };
+type Filtros = { q?: string; bus?: string; servicio?: string; estado?: string; deuda?: string; continuidad?: string; eliminado?: string };
 
 export default async function PaginaAlumnos({ searchParams }: { searchParams: Promise<Filtros> }) {
-  await requerirUsuario();
+  const usuario = await requerirUsuario();
   const f = await searchParams;
   const estado = (f.estado ?? "activo") as EstadoAlumno | "todos";
+  const continuidad = f.continuidad === "pendiente" || f.continuidad === "si" || f.continuidad === "no" ? f.continuidad : undefined;
   const [lista, buses, servicios] = await Promise.all([
     listarAlumnos({
       q: f.q,
       busId: f.bus ? Number(f.bus) : undefined,
       servicioId: f.servicio ? Number(f.servicio) : undefined,
       estado,
+      continuidad,
       soloConDeuda: f.deuda === "1",
     }),
     listarBuses(),
@@ -42,8 +44,9 @@ export default async function PaginaAlumnos({ searchParams }: { searchParams: Pr
           </>
         }
       />
+      {f.eliminado === "1" && <div className="mb-4"><Aviso tipo="exito">Ficha eliminada del listado.</Aviso></div>}
 
-      <form className="tarjeta mb-4 grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-6">
+      <form className="tarjeta mb-4 grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-7">
         <input name="q" defaultValue={f.q} placeholder="Nombre, RUT, apoderado…" className="campo lg:col-span-2" />
         <select name="bus" defaultValue={f.bus ?? ""} className="campo">
           <option value="">Todos los buses</option>
@@ -52,6 +55,12 @@ export default async function PaginaAlumnos({ searchParams }: { searchParams: Pr
               Bus {bus.numero}
             </option>
           ))}
+        </select>
+        <select name="continuidad" aria-label="Continuidad en 2027" defaultValue={continuidad ?? ""} className="campo">
+          <option value="">Continuidad 2027</option>
+          <option value="pendiente">Pendiente</option>
+          <option value="si">Sí continúa</option>
+          <option value="no">No continúa</option>
         </select>
         <select name="servicio" defaultValue={f.servicio ?? ""} className="campo">
           <option value="">Todos los servicios</option>
@@ -95,6 +104,8 @@ export default async function PaginaAlumnos({ searchParams }: { searchParams: Pr
                 <th className="text-right">Tarifa</th>
                 <th className="text-right">Deuda vencida</th>
                 <th className="hidden sm:table-cell">Estado</th>
+                <th>2027</th>
+                <th>Acciones</th>
               </tr>
             </thead>
             <tbody>
@@ -112,7 +123,7 @@ export default async function PaginaAlumnos({ searchParams }: { searchParams: Pr
                   <td>{a.busNumero ? <Insignia color="azul">Bus {a.busNumero}</Insignia> : <span className="text-slate-400">—</span>}</td>
                   <td className="hidden lg:table-cell">{a.servicioNombre ?? "—"}</td>
                   <td className="text-right">
-                    <Pesos monto={a.tarifaMensual} />
+                    {a.tarifaMensual == null ? <span className="text-slate-500">—</span> : <Pesos monto={a.tarifaMensual} />}
                   </td>
                   <td className="text-right">
                     {a.deuda > 0 ? (
@@ -128,6 +139,13 @@ export default async function PaginaAlumnos({ searchParams }: { searchParams: Pr
                     <Insignia color={a.estado === "activo" ? "verde" : a.estado === "suspendido" ? "amarillo" : "gris"}>
                       {ESTADO_ALUMNO_ETIQUETA[a.estado]}
                     </Insignia>
+                  </td>
+                  <td>{a.continua2027 == null ? "Pendiente" : a.continua2027 ? "Sí" : "No"}</td>
+                  <td>
+                    <div className="flex gap-3">
+                      <Link href={`/alumnos/${a.id}`} className="enlace">Ver</Link>
+                      {usuario.rol !== "consulta" && <Link href={`/alumnos/${a.id}/editar`} className="enlace">Editar</Link>}
+                    </div>
                   </td>
                 </tr>
               ))}

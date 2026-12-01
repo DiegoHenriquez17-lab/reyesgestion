@@ -18,6 +18,7 @@ import type { Modulo, NivelAlerta } from "@/lib/constantes";
 import { nivelDeParametro, nivelPorUmbral, textoPlazo } from "./umbrales";
 import { listarDocumentosControl, listarPlanes } from "@/server/modulos/flota";
 import { listarContratos, listarCotizaciones, listarViajes } from "@/server/modulos/operaciones";
+import { estadoAlumnoEn } from "@/server/modulos/alumnos";
 
 export type AlertaCandidata = {
   clave: string;
@@ -271,7 +272,7 @@ const GENERADORES: Record<string, Generador> = {
       .from(alumnos)
       .where(
         and(
-          eq(alumnos.estado, "activo"),
+          eq(estadoAlumnoEn(periodo), "activo"),
           isNull(alumnos.eliminadoEn),
           sql`${alumnos.tarifaMensual} > 0`,
           sql`not exists (select 1 from ${mensualidades} m where m.alumno_id = ${alumnos.id} and m.periodo = ${periodo})`,

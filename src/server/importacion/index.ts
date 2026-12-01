@@ -10,7 +10,8 @@ import { actualizarAlumno, crearAlumno, vincularResponsable } from "@/server/mod
 import { actualizarPersona, obtenerOCrearPersona } from "@/server/modulos/personas";
 import { registrarPago } from "@/server/modulos/pagos";
 import { CAMPOS_IMPORTACION, proponerMapeo } from "@/lib/importacion-campos";
-import { normalizarTexto } from "@/lib/texto";
+import { nombreCompleto } from "@/lib/formato";
+import { coincidenciaNombres, normalizarTexto } from "@/lib/texto";
 import type { DecisionFila, DestinoImportacion } from "@/lib/constantes";
 import type { DatosPersona } from "@/lib/validaciones";
 import { analizarFilaAlumno, analizarFilaPago, aplicarMapeo, type Confianzas } from "./analizar";
@@ -31,7 +32,7 @@ export async function iniciarImportacion(
 ) {
   const tipoFuente = tipoFuenteDeArchivo(archivo.name, archivo.type);
   if (!tipoFuente) throw new ErrorNegocio("Formato no soportado. Usa Excel (.xlsx), CSV, Word (.docx), PDF o una foto (JPG/PNG).");
-  if ((tipoFuente === "imagen" || tipoFuente === "pdf" || (tipoFuente === "word" && opciones.usarIa)) && !iaHabilitada()) {
+  if ((tipoFuente === "imagen" || tipoFuente === "pdf") && !iaHabilitada()) {
     throw new ErrorNegocio("Este archivo requiere lectura con IA. Configura sus claves, o carga los datos desde Excel o manualmente.");
   }
 
@@ -55,9 +56,9 @@ export async function iniciarImportacion(
 
   try {
     let tabla = null as Awaited<ReturnType<typeof leerCsv>> | null;
-    if (tipoFuente === "excel") tabla = await leerExcel(buffer);
-    else if (tipoFuente === "csv") tabla = await leerCsv(buffer);
-    else if (tipoFuente === "word" && !opciones.usarIa) tabla = await tablaDeWord(buffer);
+    if (tipoFuente === "excel") tabla = await leerExcel(buffer, undefined, destino);
+    else if (tipoFuente === "csv") tabla = await leerCsv(buffer, destino);
+    else if (tipoFuente === "word") tabla = await tablaDeWord(buffer, destino, opciones.usarIa);
 
     if (tabla) {
       if (tabla.filas.length === 0) throw new ErrorNegocio("No se encontraron filas con datos.");
@@ -65,7 +66,7 @@ export async function iniciarImportacion(
       await guardarFilasOriginales(imp.id, tabla.filas);
       await db
         .update(importaciones)
-        .set({ estado: "en_revision", columnas: tabla.columnas, mapeo: proponerMapeo(tabla.columnas, destino) })
+        .set({ estado: "en_revision", columnas: tabla.columnas, mapeo: tabla.mapeo ?? proponerMapeo(tabla.columnas, destino) })
         .where(eq(importaciones.id, imp.id));
       return { id: imp.id, requiereMapeo: true };
     }
@@ -177,24 +178,26 @@ export async function analizarImportacion(id: number) {
   const operacionesVistas = new Set<string>();
   const resumen: Record<string, number> = {};
 
-  for (const f of filas) {
-    const { datos: mapeados, confianzas, nota } = datosParaRevision(f.datosOriginales, imp.mapeo);
-    const r = await analizarFila(imp.destino, mapeados, confianzas, rutsVistos, operacionesVistas);
-    if (nota) r.advertencias.push(`Nota de la lectura: ${nota}`);
-    resumen[r.accion] = (resumen[r.accion] ?? 0) + 1;
-    await db
-      .update(importacionFilas)
-      .set({
-        datos: r.datos,
-        accionPropuesta: r.accion,
-        registroExistenteId: r.registroExistenteId,
-        registroExistente: r.registroExistente,
-        diferencias: r.diferencias,
-        advertencias: r.advertencias,
-        decision: r.decision,
-        error: null,
-      })
-      .where(and(eq(importacionFilas.id, f.id), eq(importacionFilas.estado, "pendiente")));
+  for (let i = 0; i < filas.length; i += 12) {
+    await Promise.all(filas.slice(i, i + 12).map(async (f) => {
+      const { datos: mapeados, confianzas, nota } = datosParaRevision(f.datosOriginales, imp.mapeo);
+      const r = await analizarFila(imp.destino, mapeados, confianzas, rutsVistos, operacionesVistas);
+      if (nota) r.advertencias.push(`Nota de la lectura: ${nota}`);
+      resumen[r.accion] = (resumen[r.accion] ?? 0) + 1;
+      await db
+        .update(importacionFilas)
+        .set({
+          datos: r.datos,
+          accionPropuesta: r.accion,
+          registroExistenteId: r.registroExistenteId,
+          registroExistente: r.registroExistente,
+          diferencias: r.diferencias,
+          advertencias: r.advertencias,
+          decision: r.decision,
+          error: null,
+        })
+        .where(and(eq(importacionFilas.id, f.id), eq(importacionFilas.estado, "pendiente")));
+    }));
   }
   await db.update(importaciones).set({ estado: "en_revision", resumen, error: null,
     ...(imp.extraccionIa ? { opciones: { ...imp.opciones, revisionConfianza: true } } : {}),
@@ -331,13 +334,18 @@ async function aplicarFilaAlumno(ctx: Contexto, tx: Tx, f: Fila): Promise<number
     apoderado: (DatosPersona & { parentesco?: string | null }) | null;
     personaExistenteId?: number;
   };
+  const soloVacios = f.decision === "fusionar";
+  const elegir = <T,>(actualV: T, nuevoV: T | null | undefined) =>
+    nuevoV === null || nuevoV === undefined || nuevoV === "" ? actualV : soloVacios && actualV !== null && actualV !== "" && actualV !== 0 ? actualV : nuevoV;
   const datosAlumno = {
     establecimiento: d.alumno.establecimiento,
     curso: d.alumno.curso,
     busId: d.alumno.busId,
     servicioId: d.alumno.servicioId,
-    tarifaMensual: d.alumno.tarifaMensual ?? 0,
+    tarifaMensual: d.alumno.tarifaMensual,
     diaVencimiento: d.alumno.diaVencimiento,
+    fechaIngreso: d.alumno.fechaIngreso,
+    fechaRetiro: d.alumno.fechaRetiro,
     observaciones: d.alumno.observaciones,
   };
 
@@ -357,7 +365,17 @@ async function aplicarFilaAlumno(ctx: Contexto, tx: Tx, f: Fila): Promise<number
         );
       if (mismo.length === 1) personaAp = mismo[0];
     }
-    personaAp ??= await obtenerOCrearPersona(ctx, { ...d.apoderado, observaciones: null, direccion: null, comuna: null }, tx);
+    const apoderado = d.apoderado;
+    personaAp ??= await obtenerOCrearPersona(ctx, { ...apoderado, observaciones: null, direccion: null, comuna: null }, tx);
+    if (normalizarTexto(nombreCompleto(personaAp)) !== normalizarTexto(nombreCompleto(apoderado)) &&
+        coincidenciaNombres(nombreCompleto(personaAp), nombreCompleto(apoderado)) < 0.5) {
+      throw new ErrorNegocio("El RUT del apoderado corresponde a otra persona. Corrige la fila antes de importarla.");
+    }
+    const telefono = elegir(personaAp.telefono, apoderado.telefono);
+    const email = elegir(personaAp.email, apoderado.email);
+    if (telefono !== personaAp.telefono || email !== personaAp.email) {
+      await actualizarPersona(ctx, personaAp.id, { telefono, email }, `Importación #${f.importacionId}, fila ${f.numeroFila}`, tx);
+    }
     await vincularResponsable(ctx, alumnoId, personaAp.id, { esApoderado: true, esTitular: true, esPagador: true, parentesco: d.apoderado.parentesco ?? null }, tx);
   };
 
@@ -382,11 +400,9 @@ async function aplicarFilaAlumno(ctx: Contexto, tx: Tx, f: Fila): Promise<number
     alumnoId = a.id;
   }
   if (!alumnoId) throw new ErrorNegocio("No hay registro existente para actualizar.");
-  const [actual] = await tx.select().from(alumnos).where(eq(alumnos.id, alumnoId));
+  const [actual] = await tx.select().from(alumnos).where(and(eq(alumnos.id, alumnoId), isNull(alumnos.eliminadoEn))).for("update");
+  if (!actual) throw new ErrorNegocio("La ficha del alumno ya no está disponible.");
   const [personaActual] = await tx.select().from(personas).where(eq(personas.id, actual.personaId));
-  const soloVacios = f.decision === "fusionar";
-  const elegir = <T,>(actualV: T, nuevoV: T | null | undefined) =>
-    nuevoV === null || nuevoV === undefined || nuevoV === "" ? actualV : soloVacios && actualV !== null && actualV !== "" && actualV !== 0 ? actualV : nuevoV;
 
   await actualizarPersona(
     ctx,
@@ -394,6 +410,7 @@ async function aplicarFilaAlumno(ctx: Contexto, tx: Tx, f: Fila): Promise<number
     {
       rut: elegir(personaActual.rut, d.persona.rut),
       telefono: elegir(personaActual.telefono, d.persona.telefono),
+      email: elegir(personaActual.email, d.persona.email),
       direccion: elegir(personaActual.direccion, d.persona.direccion),
       comuna: elegir(personaActual.comuna, d.persona.comuna),
     },
@@ -410,6 +427,8 @@ async function aplicarFilaAlumno(ctx: Contexto, tx: Tx, f: Fila): Promise<number
       servicioId: elegir(actual.servicioId, datosAlumno.servicioId as number | null) ?? "",
       tarifaMensual: elegir(actual.tarifaMensual, d.alumno.tarifaMensual as number | null),
       diaVencimiento: elegir(actual.diaVencimiento, datosAlumno.diaVencimiento as number | null) ?? "",
+      fechaIngreso: elegir(actual.fechaIngreso, datosAlumno.fechaIngreso as string | null),
+      fechaRetiro: elegir(actual.fechaRetiro, datosAlumno.fechaRetiro as string | null),
       observaciones: elegir(actual.observaciones, datosAlumno.observaciones as string | null),
     },
     `Importación #${f.importacionId}, fila ${f.numeroFila} (${f.decision === "fusionar" ? "fusión" : "actualización"})`,

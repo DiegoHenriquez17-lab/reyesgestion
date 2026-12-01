@@ -57,7 +57,7 @@ export function FormularioAlumno({
                 opciones={servicios.map((s) => ({ valor: s.id, texto: s.nombre }))}
                 errores={e}
               />
-              <Campo etiqueta="Tarifa mensual ($)" nombre="tarifaMensual" inputMode="numeric" required defaultValue={v("tarifaMensual")} errores={e} placeholder="95000" />
+              <Campo etiqueta="Tarifa mensual ($)" nombre="tarifaMensual" inputMode="numeric" defaultValue={v("tarifaMensual")} errores={e} placeholder="Sin definir" />
               <Campo
                 etiqueta="Día de vencimiento"
                 nombre="diaVencimiento"

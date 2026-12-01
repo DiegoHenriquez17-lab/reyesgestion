@@ -18,12 +18,13 @@ export const alumnos = pgTable(
     busId: integer().references(() => buses.id),
     servicioId: integer().references(() => servicios.id),
     /** Tarifa mensual vigente en pesos chilenos (sin decimales). */
-    tarifaMensual: integer().notNull().default(0),
+    tarifaMensual: integer(),
     /** Día de vencimiento propio. Si es nulo se usa el de la configuración general. */
     diaVencimiento: smallint(),
     fechaIngreso: date({ mode: "string" }),
     fechaRetiro: date({ mode: "string" }),
     estado: text({ enum: ESTADOS_ALUMNO }).notNull().default("activo"),
+    continua2027: boolean(),
     observaciones: text(),
     ...marcasDeTiempo,
     ...eliminacionLogica,

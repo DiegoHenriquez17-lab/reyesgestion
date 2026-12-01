@@ -85,6 +85,18 @@ async function analizarFilaAlumnoBase(
   const tarifa = vacio(m.tarifa) ? null : parsearMonto(m.tarifa);
   if (!vacio(m.tarifa) && tarifa === null) adv.push(`Tarifa «${m.tarifa}» no es un monto válido.`);
   const dia = vacio(m.dia_vencimiento) ? null : Number(String(m.dia_vencimiento).replace(/\D/g, ""));
+  const fechaIngreso = parsearFecha(m.fecha_ingreso);
+  const fechaRetiro = parsearFecha(m.fecha_retiro);
+  if (!vacio(m.fecha_ingreso) && !fechaIngreso) adv.push("Fecha de ingreso inválida: se dejará en blanco.");
+  if (!vacio(m.fecha_retiro) && !fechaRetiro) adv.push("Fecha de retiro inválida: se dejará en blanco.");
+  const leerCorreo = (valor: unknown, etiqueta: string) => {
+    const correo = texto(valor)?.toLowerCase() ?? null;
+    if (correo && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correo)) {
+      adv.push(`Correo ${etiqueta} inválido: se dejará en blanco.`);
+      return null;
+    }
+    return correo;
+  };
 
   const bus = vacio(m.bus) ? null : await resolverBus(m.bus);
   if (!vacio(m.bus) && !bus) adv.push(`El bus «${m.bus}» no existe en el sistema. Créalo en el menú Flota y servicios → Buses y vuelve a analizar, o quedará sin bus.`);
@@ -105,15 +117,19 @@ async function analizarFilaAlumnoBase(
       apellidos: capitalizarNombre(sep.apellidos),
       rut: rutAp,
       telefono: texto(m.apoderado_telefono),
-      email: texto(m.apoderado_email)?.toLowerCase() ?? null,
+      email: leerCorreo(m.apoderado_email, "del apoderado"),
       parentesco: texto(m.apoderado_parentesco),
     };
-  } else if (!vacio(m.apoderado_telefono) || !vacio(m.apoderado_rut)) {
-    adv.push(`Hay datos del apoderado pero falta su nombre: ${NO_IDENTIFICADO}.`);
+  } else if ([m.apoderado_telefono, m.apoderado_rut, m.apoderado_email, m.apoderado_parentesco].some((valor) => !vacio(valor))) {
+    adv.push(`Hay datos del apoderado pero falta su nombre: ${NO_IDENTIFICADO}. Puedes completarlo en la revisión o después en la ficha.`);
   }
 
+  const datosApoderadoPendientes = nombreAp ? [] : [
+    ["RUT", m.apoderado_rut], ["teléfono", m.apoderado_telefono], ["correo", m.apoderado_email], ["parentesco", m.apoderado_parentesco],
+  ].filter(([, valor]) => !vacio(valor)).map(([campo, valor]) => `${campo}: ${texto(valor)}`);
   const datos = {
-    persona: { nombres, apellidos, rut, telefono: texto(m.alumno_telefono), direccion: texto(m.direccion), comuna: texto(m.comuna) },
+    persona: { nombres, apellidos, rut, telefono: texto(m.alumno_telefono), email: leerCorreo(m.alumno_email, "del alumno"),
+      direccion: texto(m.direccion), comuna: texto(m.comuna) },
     alumno: {
       establecimiento: texto(m.establecimiento),
       curso: texto(m.curso),
@@ -123,7 +139,9 @@ async function analizarFilaAlumnoBase(
       servicioTexto: texto(m.servicio),
       tarifaMensual: tarifa,
       diaVencimiento: dia && dia >= 1 && dia <= 31 ? dia : null,
-      observaciones: texto(m.observaciones),
+      fechaIngreso,
+      fechaRetiro,
+      observaciones: [texto(m.observaciones), datosApoderadoPendientes.length ? `Apoderado por completar (${datosApoderadoPendientes.join(", ")})` : null].filter(Boolean).join("\n").slice(0, 500) || null,
     },
     apoderado,
     confianzas: contexto.confianzas ?? null,
@@ -225,7 +243,8 @@ async function fichaComparable(personaId: number) {
     .where(and(eq(alumnos.personaId, personaId), isNull(alumnos.eliminadoEn)));
   const resp = a
     ? await db
-        .select({ nombres: personas.nombres, apellidos: personas.apellidos, rut: personas.rut, telefono: personas.telefono, esTitular: alumnoResponsables.esTitular })
+        .select({ nombres: personas.nombres, apellidos: personas.apellidos, rut: personas.rut, telefono: personas.telefono, email: personas.email,
+          esTitular: alumnoResponsables.esTitular, parentesco: alumnoResponsables.parentesco })
         .from(alumnoResponsables)
         .innerJoin(personas, eq(personas.id, alumnoResponsables.personaId))
         .where(eq(alumnoResponsables.alumnoId, a.alumno.id))
@@ -262,21 +281,33 @@ function compararAlumno(
   };
   comparar("RUT", ficha.persona.rut, datos.persona.rut);
   comparar("Teléfono", ficha.persona.telefono, datos.persona.telefono);
+  comparar("Correo", ficha.persona.email, datos.persona.email);
   comparar("Domicilio", ficha.persona.direccion, datos.persona.direccion);
   comparar("Comuna", ficha.persona.comuna, datos.persona.comuna);
   comparar("Colegio", ficha.alumno?.establecimiento, datos.alumno.establecimiento);
   comparar("Curso", ficha.alumno?.curso, datos.alumno.curso);
+  comparar("Fecha de ingreso", ficha.alumno?.fechaIngreso, datos.alumno.fechaIngreso);
+  comparar("Fecha de retiro", ficha.alumno?.fechaRetiro, datos.alumno.fechaRetiro);
+  comparar("Día de vencimiento", ficha.alumno?.diaVencimiento, datos.alumno.diaVencimiento);
+  comparar("Observaciones", ficha.alumno?.observaciones, datos.alumno.observaciones);
   if (datos.alumno.busId) comparar("Bus", ficha.resumen.bus, datos.alumno.busTexto);
   if (datos.alumno.servicioId) comparar("Servicio", ficha.resumen.servicio, datos.alumno.servicioTexto);
   if (datos.alumno.tarifaMensual !== null && datos.alumno.tarifaMensual !== ficha.alumno?.tarifaMensual) {
-    dif.push({ campo: "Tarifa mensual", actual: formatearPesos(ficha.alumno?.tarifaMensual ?? 0), nuevo: formatearPesos(Number(datos.alumno.tarifaMensual)) });
+    dif.push({ campo: "Tarifa mensual", actual: ficha.alumno?.tarifaMensual == null ? null : formatearPesos(ficha.alumno.tarifaMensual), nuevo: formatearPesos(Number(datos.alumno.tarifaMensual)) });
   }
   if (datos.apoderado) {
     const nombreNuevo = `${datos.apoderado.nombres} ${datos.apoderado.apellidos}`.trim();
-    const yaEsta = ficha.responsables.some(
-      (r) => (datos.apoderado!.rut && r.rut === datos.apoderado!.rut) || normalizarTexto(nombreCompleto(r)) === normalizarTexto(nombreNuevo),
+    const ap = datos.apoderado;
+    const yaEsta = ficha.responsables.find(
+      (r) => ap.rut && r.rut ? r.rut === ap.rut : normalizarTexto(nombreCompleto(r)) === normalizarTexto(nombreNuevo),
     );
     if (!yaEsta) dif.push({ campo: "Apoderado", actual: ficha.resumen.apoderado, nuevo: nombreNuevo });
+    else {
+      comparar("RUT del apoderado", yaEsta.rut, ap.rut);
+      comparar("Teléfono del apoderado", yaEsta.telefono, ap.telefono);
+      comparar("Correo del apoderado", yaEsta.email, ap.email);
+      comparar("Parentesco", yaEsta.parentesco, ap.parentesco);
+    }
   }
   return dif;
 }
