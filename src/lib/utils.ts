@@ -7,6 +7,8 @@ export function cn(...entradas: ClassValue[]) {
 }
 
 /** Resultado estándar de una acción del servidor (para formularios). */
+export type EnlaceAccion = { href: string; texto: string };
+
 export type ResultadoAccion<T = undefined> =
   | { ok: true; mensaje?: string; datos?: T }
-  | { ok: false; error: string; errores?: Record<string, string[]> };
+  | { ok: false; error: string; errores?: Record<string, string[]>; enlaces?: EnlaceAccion[] };

@@ -1,8 +1,11 @@
+import type { EnlaceAccion } from "@/lib/utils";
+
 /** Error de negocio: su mensaje se muestra tal cual al usuario. */
 export class ErrorNegocio extends Error {
   constructor(
     mensaje: string,
     public readonly campos?: Record<string, string[]>,
+    public readonly enlaces?: EnlaceAccion[],
   ) {
     super(mensaje);
     this.name = "ErrorNegocio";

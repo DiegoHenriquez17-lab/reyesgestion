@@ -63,25 +63,48 @@ export async function eliminarFichaAlumno(ctx: Contexto, id: number, motivo: str
 export type EntradaNuevoAlumno = {
   personaId?: number | null;
   persona?: DatosPersona;
+  completarPersona?: boolean;
   alumno: unknown;
   apoderado?: ({ personaId?: number | null; persona?: DatosPersona } & Partial<DatosResponsable>) | null;
 };
+
+export async function alumnoVigenteDePersona(personaId: number, tx: DbOTx = db) {
+  const [alumno] = await tx.select({ id: alumnos.id }).from(alumnos)
+    .where(and(eq(alumnos.personaId, personaId), isNull(alumnos.eliminadoEn)));
+  return alumno ?? null;
+}
 
 /** Crea alumno (y si corresponde su persona y apoderado) en una sola transacción auditada. */
 export async function crearAlumno(ctx: Contexto, entrada: EntradaNuevoAlumno, txExterna?: DbOTx) {
   const ejecutar = async (tx: DbOTx) => {
     const persona = entrada.personaId
-      ? await obtenerPersona(entrada.personaId, tx)
+      ? (await tx.select().from(personas)
+          .where(and(eq(personas.id, entrada.personaId), isNull(personas.eliminadoEn))).for("no key update"))[0]
       : await crearPersona(ctx, esquemaPersona.parse(entrada.persona), tx);
     if (!persona) throw new ErrorNegocio("La persona indicada no existe.");
 
-    const [yaAlumno] = await tx
-      .select({ id: alumnos.id })
-      .from(alumnos)
-      .where(and(eq(alumnos.personaId, persona.id), isNull(alumnos.eliminadoEn)));
-    if (yaAlumno) throw new ErrorNegocio(`${nombreCompleto(persona)} ya tiene ficha de alumno.`);
+    const yaAlumno = await alumnoVigenteDePersona(persona.id, tx);
+    if (yaAlumno) {
+      throw new ErrorNegocio(`${nombreCompleto(persona)} ya tiene ficha de alumno.`, undefined, [
+        { href: `/alumnos/${yaAlumno.id}`, texto: "Abrir ficha de alumno" },
+      ]);
+    }
 
     const datos = esquemaAlumno.parse(entrada.alumno);
+    if (entrada.personaId && entrada.completarPersona && entrada.persona) {
+      const propuesta = entrada.persona;
+      if (persona.rut && propuesta.rut && persona.rut !== propuesta.rut) {
+        throw new ErrorNegocio("El RUT indicado difiere del de la persona seleccionada.", undefined, [
+          { href: `/personas/${persona.id}`, texto: "Revisar los datos de la persona" },
+        ]);
+      }
+      const faltantes = Object.fromEntries(
+        (["rut", "telefono", "email", "direccion", "comuna"] as const)
+          .filter((campo) => !persona[campo] && propuesta[campo])
+          .map((campo) => [campo, propuesta[campo]]),
+      );
+      if (Object.keys(faltantes).length) await actualizarPersona(ctx, persona.id, faltantes, "Alta de alumno", tx);
+    }
     const [alumno] = await tx
       .insert(alumnos)
       .values({ ...datos, personaId: persona.id })

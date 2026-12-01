@@ -39,7 +39,7 @@ export async function ejecutarAccion<T>(
   } catch (e) {
     unstable_rethrow(e);
     if (e instanceof ZodError) return { ok: false, error: "Revisa los datos marcados.", errores: erroresPorCampo(e) };
-    if (e instanceof ErrorNegocio) return { ok: false, error: e.message, errores: e.campos };
+    if (e instanceof ErrorNegocio) return { ok: false, error: e.message, errores: e.campos, enlaces: e.enlaces };
     return { ok: false, error: mensajeDeError(e) };
   }
 }

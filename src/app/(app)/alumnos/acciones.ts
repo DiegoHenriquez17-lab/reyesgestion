@@ -4,16 +4,18 @@ import { redirect } from "next/navigation";
 import { ejecutarAccion } from "@/server/acciones";
 import {
   actualizarFichaAlumno,
+  alumnoVigenteDePersona,
   crearAlumno,
   desvincularResponsable,
   eliminarFichaAlumno,
   registrarContinuidad2027,
   vincularResponsable,
 } from "@/server/modulos/alumnos";
-import { obtenerOCrearPersona, posiblesDuplicados } from "@/server/modulos/personas";
+import { buscarPersonaPorRut, obtenerOCrearPersona, posiblesDuplicados } from "@/server/modulos/personas";
 import { ErrorNegocio } from "@/server/errores";
 import { esquemaPersona, formDataAObjeto } from "@/lib/validaciones";
 import { nombreCompleto } from "@/lib/formato";
+import { normalizarTexto } from "@/lib/texto";
 import type { ResultadoAccion } from "@/lib/utils";
 import { and, eq, isNull } from "drizzle-orm";
 import { guardarArchivo } from "@/server/almacenamiento";
@@ -49,22 +51,55 @@ function separar(fd: FormData) {
 }
 
 export async function accionCrearAlumno(_: unknown, fd: FormData): Promise<ResultadoAccion<unknown>> {
+  return guardarNuevoAlumno(null, fd);
+}
+
+export async function accionCrearAlumnoConPersona(personaId: number, _: unknown, fd: FormData): Promise<ResultadoAccion<unknown>> {
+  return guardarNuevoAlumno(personaId, fd);
+}
+
+async function guardarNuevoAlumno(personaId: number | null, fd: FormData): Promise<ResultadoAccion<unknown>> {
   const { o, persona, alumno } = separar(fd);
   const r = await ejecutarAccion(
     async (ctx) => {
       const datosPersona = esquemaPersona.parse(persona);
-      if (!o.confirmarDuplicado) {
+      let personaExistenteId = personaId;
+      if (!personaExistenteId) {
+        const porRut = await buscarPersonaPorRut(datosPersona.rut);
+        if (porRut) {
+          const nombreCoincide = normalizarTexto(nombreCompleto(porRut)) === normalizarTexto(nombreCompleto(datosPersona))
+            || (!datosPersona.apellidos && normalizarTexto(porRut.nombres) === normalizarTexto(datosPersona.nombres));
+          if (!nombreCoincide) {
+            throw new ErrorNegocio("Ese RUT ya está registrado con otro nombre. Revisa los datos antes de continuar.", undefined, [
+              { href: `/personas/${porRut.id}`, texto: "Abrir registro de la persona" },
+            ]);
+          }
+          personaExistenteId = porRut.id;
+        }
+      }
+      if (!personaExistenteId && !o.confirmarDuplicado) {
         const dupes = await posiblesDuplicados(datosPersona, { limite: 3 });
         if (dupes.length) {
+          const enlaces = await Promise.all(dupes.map(async ({ persona: candidata }) => {
+            const ficha = await alumnoVigenteDePersona(candidata.id);
+            const nombre = nombreCompleto(candidata);
+            const identificacion = candidata.rut ? ` (${candidata.rut})` : "";
+            return ficha
+              ? { href: `/alumnos/${ficha.id}`, texto: `Ver ficha de alumno de ${nombre}${identificacion}` }
+              : { href: `/alumnos/nuevo?personaId=${candidata.id}`, texto: `Crear ficha para ${nombre}${identificacion}` };
+          }));
           throw new ErrorNegocio(
-            `Posible registro existente: ${dupes.map((d) => `${nombreCompleto(d.persona)}${d.persona.rut ? ` (${d.persona.rut})` : ""} — ${d.motivo}`).join("; ")}. ` +
-              "Búscalo en el buscador o marca «Crear de todas formas».",
+            "Encontré personas con un nombre parecido. Abre su ficha o elige a la persona que quieres dar de alta. Si se trata de alguien distinto, marca «Crear como persona nueva».",
+            undefined,
+            enlaces,
           );
         }
       }
       const apNombre = String(o.apNombres ?? "").trim();
       return crearAlumno(ctx, {
+        personaId: personaExistenteId,
         persona: datosPersona,
+        completarPersona: !!personaExistenteId,
         alumno,
         apoderado: apNombre
           ? {

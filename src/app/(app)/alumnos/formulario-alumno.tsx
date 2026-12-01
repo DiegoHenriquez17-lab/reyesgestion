@@ -11,12 +11,14 @@ export function FormularioAlumno({
   servicios,
   valores = {},
   modo,
+  personaExistente = false,
 }: {
   accion: AccionFormulario;
   buses: { id: number; numero: string }[];
   servicios: { id: number; nombre: string; tarifaReferencia: number | null }[];
   valores?: Valores;
   modo: "crear" | "editar";
+  personaExistente?: boolean;
 }) {
   const v = (k: string) => (valores[k] ?? "") as string;
   return (
@@ -26,15 +28,15 @@ export function FormularioAlumno({
           <fieldset className="tarjeta p-4">
             <legend className="px-1 text-sm font-bold text-slate-800">Datos del alumno</legend>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <Campo etiqueta="Nombres" nombre="nombres" required defaultValue={v("nombres")} errores={e} autoFocus={modo === "crear"} />
-              <Campo etiqueta="Apellidos" nombre="apellidos" defaultValue={v("apellidos")} errores={e} />
-              <Campo etiqueta="RUT" nombre="rut" placeholder="12.345.678-9" defaultValue={v("rut")} errores={e} />
-              <Campo etiqueta="Teléfono" nombre="telefono" type="tel" defaultValue={v("telefono")} errores={e} />
-              <Campo etiqueta="Domicilio" nombre="direccion" defaultValue={v("direccion")} errores={e} className="lg:col-span-2" />
-              <Campo etiqueta="Comuna" nombre="comuna" defaultValue={v("comuna")} errores={e} />
+              <Campo etiqueta="Nombres" nombre="nombres" required defaultValue={v("nombres")} errores={e} autoFocus={modo === "crear" && !personaExistente} readOnly={personaExistente} />
+              <Campo etiqueta="Apellidos" nombre="apellidos" defaultValue={v("apellidos")} errores={e} readOnly={personaExistente} />
+              <Campo etiqueta="RUT" nombre="rut" placeholder="12.345.678-9" defaultValue={v("rut")} errores={e} readOnly={personaExistente && !!v("rut")} />
+              <Campo etiqueta="Teléfono" nombre="telefono" type="tel" defaultValue={v("telefono")} errores={e} readOnly={personaExistente && !!v("telefono")} />
+              <Campo etiqueta="Domicilio" nombre="direccion" defaultValue={v("direccion")} errores={e} className="lg:col-span-2" readOnly={personaExistente && !!v("direccion")} />
+              <Campo etiqueta="Comuna" nombre="comuna" defaultValue={v("comuna")} errores={e} readOnly={personaExistente && !!v("comuna")} />
               <Campo etiqueta="Colegio" nombre="establecimiento" defaultValue={v("establecimiento")} errores={e} />
               <Campo etiqueta="Curso" nombre="curso" defaultValue={v("curso")} errores={e} />
-              <Campo etiqueta="Correo" nombre="email" type="email" defaultValue={v("email")} errores={e} />
+              <Campo etiqueta="Correo" nombre="email" type="email" defaultValue={v("email")} errores={e} readOnly={personaExistente && !!v("email")} />
             </div>
           </fieldset>
 
@@ -102,7 +104,7 @@ export function FormularioAlumno({
 
           <div className="flex flex-wrap items-center justify-between gap-3">
             {modo === "crear" ? (
-              <Casilla etiqueta="Crear de todas formas aunque exista alguien parecido" nombre="confirmarDuplicado" />
+              (!personaExistente && <Casilla etiqueta="Crear como persona nueva si hay alguien parecido" nombre="confirmarDuplicado" />)
             ) : (
               <Campo etiqueta="Motivo del cambio (opcional)" nombre="motivo" className="min-w-64 flex-1" />
             )}

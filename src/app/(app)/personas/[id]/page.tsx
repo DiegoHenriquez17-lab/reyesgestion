@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { requerirUsuario } from "@/server/auth/sesion";
 import { obtenerPersona, posiblesDuplicados, relacionesDePersona } from "@/server/modulos/personas";
 import { AccionConMotivo } from "@/components/ui/acciones";
-import { DatoFicha, EncabezadoPagina, Insignia, Pesos, Tarjeta } from "@/components/ui/basicos";
+import { BotonEnlace, DatoFicha, EncabezadoPagina, Insignia, Pesos, Tarjeta } from "@/components/ui/basicos";
 import { EstadoPagoInsignia } from "@/components/ui/estados";
 import { formatearFecha, nombreCompleto } from "@/lib/formato";
 import { formatearRut } from "@/lib/rut";
@@ -23,6 +23,9 @@ export default async function FichaPersona({ params }: { params: Promise<{ id: s
       <EncabezadoPagina
         volver={{ href: "/personas", texto: "Personas" }}
         titulo={nombreCompleto(persona)}
+        acciones={puedeEditar && !rel.comoAlumno && (
+          <BotonEnlace href={`/alumnos/nuevo?personaId=${persona.id}`}>Crear ficha de alumno</BotonEnlace>
+        )}
         descripcion={
           <span className="flex flex-wrap gap-2">
             {persona.rut && formatearRut(persona.rut)}

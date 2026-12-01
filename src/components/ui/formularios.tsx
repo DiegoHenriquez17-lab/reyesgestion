@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useRef, type ComponentProps, type ReactNode } from "react";
+import Link from "next/link";
 import { useFormStatus } from "react-dom";
 import { cn, type ResultadoAccion } from "@/lib/utils";
 import { Aviso, clasesBoton } from "./basicos";
@@ -38,7 +39,20 @@ export function Formulario({
   const errores = estado && !estado.ok ? (estado.errores ?? {}) : {};
   return (
     <form ref={ref} action={ejecutar} className={cn("space-y-4", className)}>
-      {estado && !estado.ok && <Aviso tipo="error">{estado.error}</Aviso>}
+      {estado && !estado.ok && (
+        <Aviso tipo="error">
+          {estado.error}
+          {!!estado.enlaces?.length && (
+            <ul className="mt-2 space-y-1">
+              {estado.enlaces.map((enlace) => (
+                <li key={enlace.href}>
+                  <Link href={enlace.href} className="font-semibold underline">{enlace.texto}</Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Aviso>
+      )}
       {estado?.ok && estado.mensaje && mostrarExito && <Aviso tipo="exito">{estado.mensaje}</Aviso>}
       {typeof children === "function" ? children(errores) : children}
     </form>
