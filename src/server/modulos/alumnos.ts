@@ -220,6 +220,7 @@ export type FiltrosAlumnos = {
   estado?: EstadoAlumno | "todos";
   continuidad?: "pendiente" | "si" | "no";
   soloConDeuda?: boolean;
+  incluirBusqueda?: boolean;
 };
 
 /** Listado con bus, servicio, apoderado titular y deuda vencida. */
@@ -248,6 +249,9 @@ export async function listarAlumnos(f: FiltrosAlumnos = {}) {
   const titular = sql<string | null>`(select pr.nombres || ' ' || pr.apellidos from ${alumnoResponsables} r
       join ${personas} pr on pr.id = r.persona_id where r.alumno_id = ${alumnos.id}
       order by r.es_titular desc, r.id limit 1)`;
+  const responsableBusqueda = sql<string>`coalesce((select string_agg(pr.texto_busqueda, ' ')
+      from ${alumnoResponsables} r join ${personas} pr on pr.id = r.persona_id
+      where r.alumno_id = ${alumnos.id} and pr.eliminado_en is null), '')`;
 
   const filas = await db
     .select({
@@ -262,11 +266,14 @@ export async function listarAlumnos(f: FiltrosAlumnos = {}) {
       estado,
       continua2027: alumnos.continua2027,
       tarifaMensual: alumnos.tarifaMensual,
+      busId: alumnos.busId,
+      servicioId: alumnos.servicioId,
       busNumero: buses.numero,
       servicioNombre: servicios.nombre,
       titular,
       deuda,
       mesesDeuda,
+      busqueda: f.incluirBusqueda ? sql<string>`concat_ws(' ', ${personas.textoBusqueda}, ${responsableBusqueda})` : sql<string>`''`,
     })
     .from(alumnos)
     .innerJoin(personas, eq(personas.id, alumnos.personaId))

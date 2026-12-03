@@ -21,7 +21,8 @@ export default async function DetallePago({ params, searchParams }: { params: Pr
   if (!pago) notFound();
   const puedeEditar = usuario.rol !== "consulta";
   const disponible = pago.monto - pago.montoAplicado;
-  const conciliable = !pago.anuladoEn && pago.estadoVerificacion !== "rechazado" && disponible > 0;
+  const conciliable = !pago.anuladoEn && !pago.reservaPeriodo && pago.estadoVerificacion !== "rechazado" && disponible > 0;
+  const puedeQuitarAplicacion = puedeEditar && !pago.reservaPeriodo;
   const [sugerencias, umbral, alumnos] = conciliable
     ? await Promise.all([sugerirConciliacion(pago), umbralSugerencia(), listarAlumnos({ estado: "todos" })])
     : [[], 0, []];
@@ -34,7 +35,7 @@ export default async function DetallePago({ params, searchParams }: { params: Pr
         volver={{ href: "/pagos", texto: "Pagos" }}
         titulo={
           <span className="flex flex-wrap items-center gap-3">
-            Pago #{pago.id} · <Pesos monto={pago.monto} />
+            {pago.reservaPeriodo ? "Reserva" : "Pago"} #{pago.id} · <Pesos monto={pago.monto} />
           </span>
         }
         descripcion={<EstadoPagoInsignia verificacion={pago.estadoVerificacion} conciliacion={pago.estadoConciliacion} anulado={!!pago.anuladoEn} />}
@@ -54,6 +55,7 @@ export default async function DetallePago({ params, searchParams }: { params: Pr
             <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
               <DatoFicha etiqueta="Fecha">{formatearFecha(pago.fechaPago)}</DatoFicha>
               <DatoFicha etiqueta="Monto">{formatearPesos(pago.monto)}</DatoFicha>
+              {pago.reservaPeriodo && <DatoFicha etiqueta="Reserva de">{formatearPeriodo(pago.reservaPeriodo)}</DatoFicha>}
               <DatoFicha etiqueta="Sin asignar">{formatearPesos(disponible)}</DatoFicha>
               <DatoFicha etiqueta="Quién paga">{pago.nombreOrigen ?? (pago.pagador ? nombreCompleto(pago.pagador) : null)}</DatoFicha>
               <DatoFicha etiqueta="RUT origen">{pago.rutOrigen && formatearRut(pago.rutOrigen)}</DatoFicha>
@@ -84,7 +86,7 @@ export default async function DetallePago({ params, searchParams }: { params: Pr
                     <th>Alumno</th>
                     <th>Mes</th>
                     <th className="text-right">Monto</th>
-                    {puedeEditar && <th />}
+                    {puedeQuitarAplicacion && <th />}
                   </tr>
                 </thead>
                 <tbody>
@@ -99,7 +101,7 @@ export default async function DetallePago({ params, searchParams }: { params: Pr
                       <td className="text-right">
                         <Pesos monto={a.monto} />
                       </td>
-                      {puedeEditar && (
+                      {puedeQuitarAplicacion && (
                         <td className="text-right">
                           <AccionConMotivo accion={accionQuitarAplicacion.bind(null, pago.id)} texto="Quitar" ocultos={{ aplicacionId: a.id }} titulo="Quitar aplicación" />
                         </td>
@@ -141,7 +143,7 @@ export default async function DetallePago({ params, searchParams }: { params: Pr
         </div>
 
         <div className="space-y-6">
-          {puedeEditar && !pago.anuladoEn && (
+          {puedeEditar && !pago.anuladoEn && !pago.reservaPeriodo && (
             <Tarjeta titulo="Verificación del dinero">
               <p className="mb-3 text-sm text-slate-600">
                 {pago.estadoVerificacion === "por_verificar"

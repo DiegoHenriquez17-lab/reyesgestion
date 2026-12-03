@@ -3,14 +3,16 @@ import { and, desc, eq, inArray, isNull, ne, or, sql, type SQL } from "drizzle-o
 import { db, type DbOTx } from "@/server/db";
 import { alumnos, mensualidades, pagoAplicaciones, pagos, personas } from "@/server/db/schema";
 import { auditar, bloquearCobranza, exigirMotivoSiCerrado, type Contexto } from "@/server/auditoria";
-import { inicioDeMes } from "@/lib/fechas";
+import { esFechaIso, fechaVencimiento, finDeMes, inicioDeMes } from "@/lib/fechas";
+import { MONTO_RESERVA } from "@/lib/reservas";
+import { leerConfig } from "@/server/configuracion";
 import { ErrorNegocio } from "@/server/errores";
 import { esquemaPago } from "@/lib/validaciones";
 import { formatearPeriodo, formatearPesos, nombreCompleto } from "@/lib/formato";
 import type { EstadoConciliacion, EstadoVerificacion, OrigenPago } from "@/lib/constantes";
 import { recalcularMensualidad } from "./mensualidades";
 import { agregarAlias, crearPersona } from "./personas";
-import { mensualidadesConSaldo, vincularResponsable } from "./alumnos";
+import { estadoAlumnoEn, mensualidadesConSaldo, vincularResponsable } from "./alumnos";
 
 export type Aplicacion = { mensualidadId: number; monto: number };
 
@@ -142,6 +144,7 @@ async function aplicarPagoEnTx(tx: DbOTx, ctx: Contexto, pagoId: number, aplicac
   const [pago] = await tx.select().from(pagos).where(eq(pagos.id, pagoId));
   if (!pago) throw new ErrorNegocio("El pago no existe.");
   if (pago.anuladoEn) throw new ErrorNegocio("El pago está anulado.");
+  if (pago.reservaPeriodo) throw new ErrorNegocio("La reserva está asignada a marzo.");
   if (pago.estadoVerificacion === "rechazado") throw new ErrorNegocio("El pago fue rechazado; no se puede conciliar.");
   const validas = aplicaciones.filter((a) => a.monto > 0);
   if (validas.length === 0) throw new ErrorNegocio("Indica al menos un mes y monto a aplicar.");
@@ -212,6 +215,48 @@ async function aplicarPagoEnTx(tx: DbOTx, ctx: Contexto, pagoId: number, aplicac
   return actualizado;
 }
 
+/** Conserva el pago y su comprobante, y aplica la reserva a la cuota de marzo. */
+export async function convertirPagoEnReserva(ctx: Contexto, pagoId: number, periodo: string, tx: DbOTx) {
+  if (!esFechaIso(periodo) || !periodo.endsWith("-03-01")) throw new ErrorNegocio("La reserva corresponde a marzo.");
+  await bloquearCobranza(tx);
+  const [pago] = await tx.select().from(pagos).where(eq(pagos.id, pagoId));
+  if (!pago || pago.anuladoEn || !pago.alumnoId || pago.monto !== MONTO_RESERVA || pago.estadoVerificacion !== "verificado") {
+    throw new ErrorNegocio("La reserva requiere un pago confirmado de $30.000 asociado a un alumno.");
+  }
+  if (pago.reservaPeriodo === periodo) return pago;
+  if (pago.reservaPeriodo || pago.montoAplicado !== 0) throw new ErrorNegocio("El pago ya está asignado.");
+  const [alumno] = await tx.select().from(alumnos).where(and(
+    eq(alumnos.id, pago.alumnoId), isNull(alumnos.eliminadoEn), eq(estadoAlumnoEn(periodo), "activo"),
+    sql`(${alumnos.fechaIngreso} is null or ${alumnos.fechaIngreso} <= ${finDeMes(periodo)}::date)`,
+    sql`(${alumnos.fechaRetiro} is null or ${alumnos.fechaRetiro} >= ${periodo}::date)`,
+  ));
+  if (!alumno) throw new ErrorNegocio("El alumno debe estar activo para marzo.");
+  const [existente] = await tx.select({ id: pagos.id }).from(pagos).where(and(
+    eq(pagos.alumnoId, alumno.id), eq(pagos.reservaPeriodo, periodo), isNull(pagos.anuladoEn),
+  ));
+  if (existente) throw new ErrorNegocio("Este alumno ya tiene una reserva de marzo.");
+  const motivo = "Abono de reserva para marzo";
+  await exigirMotivoSiCerrado(tx, [periodo, inicioDeMes(pago.fechaPago)], null);
+  let [mensualidad] = await tx.select().from(mensualidades).where(and(eq(mensualidades.alumnoId, alumno.id), eq(mensualidades.periodo, periodo)));
+  if (!mensualidad) {
+    if (alumno.tarifaMensual == null || alumno.tarifaMensual < MONTO_RESERVA) {
+      throw new ErrorNegocio("Completa la tarifa mensual del alumno antes de registrar su reserva.");
+    }
+    const dia = alumno.diaVencimiento ?? await leerConfig("cobranza.dia_vencimiento", tx);
+    [mensualidad] = await tx.insert(mensualidades).values({
+      alumnoId: alumno.id, periodo, monto: alumno.tarifaMensual, fechaVencimiento: fechaVencimiento(periodo, dia),
+    }).returning();
+  }
+  await aplicarPagoEnTx(tx, ctx, pagoId, [{ mensualidadId: mensualidad.id, monto: MONTO_RESERVA }], motivo);
+  const [reserva] = await tx.update(pagos).set({ reservaPeriodo: periodo }).where(eq(pagos.id, pagoId)).returning();
+  await auditar(tx, ctx, {
+    accion: "registrar_reserva", entidad: "pago", entidadId: pagoId,
+    resumen: `Reserva de ${formatearPeriodo(periodo)} · ${formatearPesos(MONTO_RESERVA)}`,
+    antes: { reservaPeriodo: pago.reservaPeriodo }, despues: { reservaPeriodo: periodo },
+  });
+  return reserva;
+}
+
 /**
  * Conciliar un pago existente (lo confirma el usuario).
  * Opcionalmente "aprende" quién paga: registra el nombre de la transferencia como pagador del alumno.
@@ -255,7 +300,8 @@ export async function quitarAplicacion(ctx: Contexto, aplicacionId: number, moti
     const [ap] = await tx.select().from(pagoAplicaciones).where(eq(pagoAplicaciones.id, aplicacionId));
     if (!ap) throw new ErrorNegocio("La aplicación no existe.");
     const [m] = await tx.select().from(mensualidades).where(eq(mensualidades.id, ap.mensualidadId));
-    const [pago] = await tx.select({ fechaPago: pagos.fechaPago }).from(pagos).where(eq(pagos.id, ap.pagoId));
+    const [pago] = await tx.select({ fechaPago: pagos.fechaPago, reservaPeriodo: pagos.reservaPeriodo }).from(pagos).where(eq(pagos.id, ap.pagoId));
+    if (pago.reservaPeriodo) throw new ErrorNegocio("Para revertir una reserva, anula el pago con su motivo.");
     const cerrado = await exigirMotivoSiCerrado(tx, [m.periodo, inicioDeMes(pago.fechaPago)], motivo);
     await tx.delete(pagoAplicaciones).where(eq(pagoAplicaciones.id, aplicacionId));
     const nueva = await recalcularMensualidad(tx, ap.mensualidadId);
@@ -280,6 +326,7 @@ export async function cambiarVerificacion(ctx: Contexto, pagoId: number, estado:
     const [p] = await tx.select().from(pagos).where(eq(pagos.id, pagoId));
     if (!p) throw new ErrorNegocio("El pago no existe.");
     if (p.anuladoEn) throw new ErrorNegocio("El pago está anulado.");
+    if (p.reservaPeriodo && estado !== "verificado") throw new ErrorNegocio("Para revertir una reserva, anula el pago con su motivo.");
     if (estado === "rechazado") {
       if (!motivo?.trim()) throw new ErrorNegocio("Indica por qué se rechaza el pago.");
       if (p.montoAplicado > 0) throw new ErrorNegocio("Primero quita las aplicaciones del pago antes de rechazarlo.");
@@ -342,13 +389,15 @@ export type FiltrosPagos = {
   hasta?: string;
   q?: string;
   incluirAnulados?: boolean;
+  reserva?: string;
 };
 
 export async function listarPagos(f: FiltrosPagos = {}, limite = 300) {
   const c: (SQL | undefined)[] = [];
   if (!f.incluirAnulados) c.push(isNull(pagos.anuladoEn));
   if (f.verificacion) c.push(eq(pagos.estadoVerificacion, f.verificacion));
-  if (f.conciliacion === "no_conciliado") c.push(ne(pagos.estadoConciliacion, "conciliado"));
+  if (f.reserva) c.push(f.reserva === "todas" ? sql`${pagos.reservaPeriodo} is not null` : eq(pagos.reservaPeriodo, f.reserva));
+  if (f.conciliacion === "no_conciliado") c.push(eq(pagos.estadoVerificacion, "verificado"), ne(pagos.estadoConciliacion, "conciliado"));
   else if (f.conciliacion) c.push(eq(pagos.estadoConciliacion, f.conciliacion));
   if (f.desde) c.push(sql`${pagos.fechaPago} >= ${f.desde}`);
   if (f.hasta) c.push(sql`${pagos.fechaPago} <= ${f.hasta}`);

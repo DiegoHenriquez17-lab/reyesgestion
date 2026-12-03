@@ -90,8 +90,6 @@ export default async function PaginaMensualidades({ searchParams }: { searchPara
       {filtradas.length === 0 ? (
         <EstadoVacio
           titulo="Sin mensualidades para mostrar"
-          descripcion={lista.length === 0 ? "Genera las mensualidades del mes para los alumnos activos." : undefined}
-          accion={lista.length === 0 && puedeEditar ? <GenerarMensualidades periodo={periodo.slice(0, 7)} /> : undefined}
         />
       ) : (
         <div className="tarjeta overflow-x-auto">

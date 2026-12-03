@@ -5,7 +5,7 @@ import { datosPanel } from "@/server/modulos/panel";
 import { hoy } from "@/server/fechas";
 import { Aviso, Indicador, Insignia, Pesos, Tarjeta, colorNivel, puntoNivel } from "@/components/ui/basicos";
 import { formatearFecha, formatearPeriodo, formatearPesos, formatearPorcentaje, nombreMes } from "@/lib/formato";
-import { diferenciaDias } from "@/lib/fechas";
+import { diferenciaDias, finDeMes } from "@/lib/fechas";
 import { NIVEL_ALERTA_ETIQUETA } from "@/lib/constantes";
 import { cn } from "@/lib/utils";
 
@@ -20,7 +20,8 @@ const ACCESOS = [
 ];
 
 export default async function PaginaPanel({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
-  const [usuario, d, sp] = await Promise.all([requerirUsuario(), datosPanel(), searchParams]);
+  const usuario = await requerirUsuario();
+  const [d, sp] = await Promise.all([datosPanel(), searchParams]);
   const hoyStr = hoy();
   const maxTendencia = Math.max(1, ...d.tendencia.map((t) => Math.max(t.esperado, t.recaudado)));
   const [anio, mes, dia] = hoyStr.split("-").map(Number);
@@ -63,13 +64,16 @@ export default async function PaginaPanel({ searchParams }: { searchParams: Prom
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Indicador etiqueta="Esperado del mes" valor={formatearPesos(d.resumen.esperado)} detalle={`${d.resumen.alumnos} mensualidades`} href={`/informes/recaudacion?periodo=${d.periodo.slice(0, 7)}`} />
           <Indicador
-            etiqueta="Recaudado"
+            etiqueta="Aplicado a cuotas del mes"
             valor={formatearPesos(d.resumen.recaudado)}
             detalle={`${formatearPorcentaje(d.resumen.porcentaje)} de lo esperado`}
             color="verde"
             href={`/informes/recaudacion?periodo=${d.periodo.slice(0, 7)}`}
           />
           <Indicador etiqueta="Pendiente del mes" valor={formatearPesos(d.resumen.pendiente)} color="amarillo" href={`/mensualidades?periodo=${d.periodo.slice(0, 7)}`} />
+          <Indicador etiqueta="Dinero recibido en el mes" valor={formatearPesos(d.caja.monto)}
+            detalle={`${formatearPesos(d.caja.reservas)} en reservas`} color="verde"
+            href={`/pagos?verificacion=verificado&desde=${d.periodo}&hasta=${finDeMes(d.periodo)}`} />
           <Indicador
             etiqueta="Deuda vencida total"
             valor={formatearPesos(d.morosos?.deuda ?? 0)}
@@ -87,10 +91,13 @@ export default async function PaginaPanel({ searchParams }: { searchParams: Prom
           <Indicador
             etiqueta="Pagos por conciliar"
             valor={d.porConciliar?.n ?? 0}
-            detalle={`${formatearPesos(d.porConciliar?.monto ?? 0)} sin asignar`}
+            detalle={`${formatearPesos(d.porConciliar?.monto ?? 0)} recibidos sin aplicar a cuotas`}
             color="amarillo"
             href="/pagos?conciliacion=no_conciliado"
           />
+          <Indicador etiqueta={`Reservas · ${formatearPeriodo(d.reservas.periodo)}`} valor={formatearPesos(d.reservas.monto)}
+            detalle={`${d.reservas.n} ${d.reservas.n === 1 ? "abono confirmado" : "abonos confirmados"}`} color="azul"
+            href={`/pagos?reserva=${d.reservas.periodo}`} />
         </div>
       </div>
 

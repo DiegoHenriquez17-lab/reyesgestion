@@ -4,7 +4,8 @@ import { listarPagos, type FiltrosPagos } from "@/server/modulos/pagos";
 import { BotonEnlace, EncabezadoPagina, EstadoVacio, Pesos } from "@/components/ui/basicos";
 import { EstadoPagoInsignia } from "@/components/ui/estados";
 import { MEDIO_PAGO_ETIQUETA, ORIGEN_PAGO_ETIQUETA, type EstadoConciliacion, type EstadoVerificacion } from "@/lib/constantes";
-import { formatearFecha, nombreCompleto } from "@/lib/formato";
+import { formatearFecha, formatearPeriodo, nombreCompleto } from "@/lib/formato";
+import { esFechaIso } from "@/lib/fechas";
 import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Pagos" };
@@ -14,9 +15,10 @@ const PESTANAS = [
   { clave: "verificar", texto: "Por verificar", params: { verificacion: "por_verificar" } },
   { clave: "conciliar", texto: "Por conciliar", params: { conciliacion: "no_conciliado" } },
   { clave: "conciliados", texto: "Conciliados", params: { conciliacion: "conciliado" } },
+  { clave: "reservas", texto: "Reservas", params: { reserva: "todas" } },
 ] as const;
 
-type Sp = { verificacion?: string; conciliacion?: string; q?: string; desde?: string; hasta?: string };
+type Sp = { verificacion?: string; conciliacion?: string; q?: string; desde?: string; hasta?: string; reserva?: string };
 
 export default async function PaginaPagos({ searchParams }: { searchParams: Promise<Sp> }) {
   await requerirUsuario();
@@ -27,10 +29,11 @@ export default async function PaginaPagos({ searchParams }: { searchParams: Prom
     q: sp.q,
     desde: sp.desde,
     hasta: sp.hasta,
+    reserva: sp.reserva === "todas" || esFechaIso(sp.reserva) ? sp.reserva : undefined,
   };
   const lista = await listarPagos(filtros);
   const activa =
-    sp.verificacion === "por_verificar" ? "verificar" : sp.conciliacion === "no_conciliado" ? "conciliar" : sp.conciliacion === "conciliado" ? "conciliados" : "todos";
+    filtros.reserva ? "reservas" : sp.verificacion === "por_verificar" ? "verificar" : sp.conciliacion === "no_conciliado" ? "conciliar" : sp.conciliacion === "conciliado" ? "conciliados" : "todos";
   const total = lista.reduce((s, p) => s + p.monto, 0);
 
   return (
@@ -69,7 +72,10 @@ export default async function PaginaPagos({ searchParams }: { searchParams: Prom
         ))}
       </div>
 
+      {activa === "conciliar" && <p className="mb-3 text-sm text-slate-600">Conciliar es asignar dinero recibido a la cuota de un alumno. Las reservas ya quedan aplicadas a marzo.</p>}
+      {filtros.reserva && <p className="mb-3 text-sm text-slate-600">{filtros.reserva === "todas" ? "Abonos aplicados a marzo." : `Abonos aplicados a ${formatearPeriodo(filtros.reserva)}.`}</p>}
       <form className="tarjeta mb-4 grid gap-3 p-3 sm:grid-cols-4">
+        {filtros.reserva && <input type="hidden" name="reserva" value={filtros.reserva} />}
         {sp.verificacion && <input type="hidden" name="verificacion" value={sp.verificacion} />}
         {sp.conciliacion && <input type="hidden" name="conciliacion" value={sp.conciliacion} />}
         <input name="q" defaultValue={sp.q} placeholder="Nombre, N° operación o monto" className="campo sm:col-span-2" />
@@ -131,6 +137,7 @@ export default async function PaginaPagos({ searchParams }: { searchParams: Prom
                   </td>
                   <td>
                     <EstadoPagoInsignia verificacion={p.estadoVerificacion} conciliacion={p.estadoConciliacion} anulado={!!p.anuladoEn} />
+                    {p.reservaPeriodo && <span className="mt-1 block text-xs font-semibold text-marca-700">Reserva · {formatearPeriodo(p.reservaPeriodo)}</span>}
                   </td>
                   <td className="hidden text-xs text-slate-500 lg:table-cell">{ORIGEN_PAGO_ETIQUETA[p.origen]}</td>
                 </tr>

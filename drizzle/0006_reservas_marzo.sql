@@ -1,0 +1,3 @@
+ALTER TABLE "pagos" ADD COLUMN "reserva_periodo" date;--> statement-breakpoint
+CREATE UNIQUE INDEX "pagos_reserva_alumno_periodo_uq" ON "pagos" USING btree ("alumno_id","reserva_periodo") WHERE "pagos"."reserva_periodo" is not null and "pagos"."anulado_en" is null;--> statement-breakpoint
+ALTER TABLE "pagos" ADD CONSTRAINT "pagos_reserva_ck" CHECK ("pagos"."reserva_periodo" is null or ("pagos"."alumno_id" is not null and "pagos"."monto" = 30000 and extract(month from "pagos"."reserva_periodo") = 3 and extract(day from "pagos"."reserva_periodo") = 1));

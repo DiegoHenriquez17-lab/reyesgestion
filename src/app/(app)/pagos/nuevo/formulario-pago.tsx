@@ -149,10 +149,7 @@ export function FormularioPago({
                 <Campo etiqueta="N° operación" nombre="numeroOperacion" errores={e} />
               </div>
               <Campo etiqueta="RUT de quien paga" nombre="rutOrigen" errores={e} />
-              <label className="block">
-                <span className="etiqueta">Comprobante (foto o PDF, opcional)</span>
-                <input type="file" name="comprobante" accept="image/*,application/pdf" capture="environment" className="block w-full text-sm" />
-              </label>
+              <Campo etiqueta="Adjuntar comprobante" nombre="comprobante" type="file" accept="image/*,application/pdf" ayuda="Foto o PDF · opcional" />
               <Casilla etiqueta="El dinero ya está confirmado (recibido)" nombre="verificado" defaultChecked />
               <Casilla etiqueta="Registrar aunque el N° de operación ya exista" nombre="permitirDuplicado" />
             </div>

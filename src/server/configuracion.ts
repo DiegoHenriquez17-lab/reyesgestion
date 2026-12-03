@@ -13,7 +13,7 @@ export const CONFIG_POR_DEFECTO = {
   "empresa.rut": { valor: "", descripcion: "RUT de la empresa para encabezados de informes." },
   "cobranza.dia_vencimiento": { valor: 5, descripcion: "Día del mes en que vence la mensualidad (si el alumno no tiene uno propio)." },
   "cobranza.meses_cobro": {
-    valor: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+    valor: [3, 4, 5, 6, 7, 8, 9, 10, 11],
     descripcion: "Meses del año en que se cobra mensualidad (1 = enero … 12 = diciembre).",
   },
   "conciliacion.coincidencia_minima": {

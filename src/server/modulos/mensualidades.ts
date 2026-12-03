@@ -18,6 +18,8 @@ export async function generarMensualidades(ctx: Contexto, periodo: string, alumn
   return db.transaction(async (tx) => {
     await bloquearCobranza(tx);
     await exigirMotivoSiCerrado(tx, [periodo], null);
+    const meses = await leerConfig("cobranza.meses_cobro", tx);
+    if (!meses.includes(Number(periodo.slice(5, 7)))) throw new ErrorNegocio("Este mes está fuera de la temporada de cobro.");
     const diaGeneral = await leerConfig("cobranza.dia_vencimiento", tx);
     const candidatos = await tx
       .select({ id: alumnos.id, tarifa: sql<number>`${alumnos.tarifaMensual}`, dia: alumnos.diaVencimiento })
@@ -166,6 +168,8 @@ export async function listarMensualidadesPeriodo(periodo: string) {
 
 /** Alumnos activos que aún no tienen mensualidad en el periodo. */
 export async function alumnosSinMensualidad(periodo: string) {
+  const meses = await leerConfig("cobranza.meses_cobro");
+  if (!meses.includes(Number(periodo.slice(5, 7)))) return [];
   return db
     .select({ id: alumnos.id, nombres: personas.nombres, apellidos: personas.apellidos, tarifa: alumnos.tarifaMensual })
     .from(alumnos)

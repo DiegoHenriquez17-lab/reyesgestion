@@ -5,7 +5,7 @@ import { fecha, fechaOpcional, idOpcional, textoOpcional } from "@/lib/validacio
 import { TIPOS_CONTROL_BUS, TIPOS_CONTROL_CONDUCTOR } from "@/lib/flota";
 import { sumarDias } from "@/lib/fechas";
 import { db, type DbOTx, type Tx } from "@/server/db";
-import { buses, conductores, documentosControl, lecturasKilometraje, mantenciones, personas, planesMantencion } from "@/server/db/schema";
+import { buses, conductores, documentos, documentosControl, lecturasKilometraje, mantenciones, personas, planesMantencion } from "@/server/db/schema";
 import { auditar, type Contexto } from "@/server/auditoria";
 import { ErrorNegocio } from "@/server/errores";
 import { guardarArchivo, tipoFuenteDeArchivo } from "@/server/almacenamiento";
@@ -99,6 +99,7 @@ export async function guardarDocumentoControl(ctx: Contexto, registroId: number 
     const campos = { ...datos, documentoId: adjunto?.documento.id ?? antes?.documentoId ?? null };
     const [despues] = antes ? await tx.update(documentosControl).set(campos).where(eq(documentosControl.id, antes.id)).returning()
       : await tx.insert(documentosControl).values(campos).returning();
+    if (adjunto && !antes) await tx.update(documentos).set({ entidadId: despues.id }).where(eq(documentos.id, adjunto.documento.id));
     await auditar(tx, ctx, { accion: antes ? "actualizar" : "crear", entidad: "documento_control", entidadId: despues.id, antes, despues, motivo: motivoCambio });
     return despues;
   };

@@ -57,6 +57,8 @@ async function mensualidadesAbiertas(tx: DbOTx) {
       fechaVencimiento: mensualidades.fechaVencimiento,
       nombres: personas.nombres,
       apellidos: personas.apellidos,
+      tieneReserva: sql<boolean>`exists (select 1 from ${pagos} where ${pagos.alumnoId} = ${mensualidades.alumnoId}
+        and ${pagos.reservaPeriodo} = ${mensualidades.periodo} and ${pagos.anuladoEn} is null)`,
     })
     .from(mensualidades)
     .innerJoin(alumnos, eq(alumnos.id, mensualidades.alumnoId))
@@ -69,7 +71,7 @@ const GENERADORES: Record<string, Generador> = {
     const dias = Number(regla.parametros.dias ?? 7);
     if (!Number.isFinite(dias) || dias < 1) return [];
     const filas = await tx.select({ id: pagos.id, monto: pagos.monto, nombre: pagos.nombreOrigen }).from(pagos).where(and(
-      isNull(pagos.anuladoEn), eq(pagos.estadoVerificacion, "verificado"), eq(pagos.estadoConciliacion, "conciliado"),
+      isNull(pagos.anuladoEn), isNull(pagos.reservaPeriodo), eq(pagos.estadoVerificacion, "verificado"), eq(pagos.estadoConciliacion, "conciliado"),
       sql`${pagos.actualizadoEn} >= now() - (${dias}::double precision * interval '1 day')`,
     ));
     const nivel = nivelDeParametro(regla.parametros.nivel, "info");
@@ -117,6 +119,7 @@ const GENERADORES: Record<string, Generador> = {
     const filas = await mensualidadesAbiertas(tx);
     const salida: AlertaCandidata[] = [];
     for (const m of filas) {
+      if (m.tieneReserva && m.periodo > hoy) continue;
       const dias = diferenciaDias(hoy, m.fechaVencimiento);
       const nivel = nivelPorUmbral(dias, regla.umbrales);
       if (!nivel) continue;
@@ -162,9 +165,9 @@ const GENERADORES: Record<string, Generador> = {
     return salida;
   },
 
-  "pagos.pago_parcial": async (tx, regla) => {
+  "pagos.pago_parcial": async (tx, regla, hoy) => {
     const nivel = nivelDeParametro(regla.parametros.nivel, "amarillo");
-    const filas = (await mensualidadesAbiertas(tx)).filter((m) => m.estado === "parcial");
+    const filas = (await mensualidadesAbiertas(tx)).filter((m) => m.estado === "parcial" && !m.tieneReserva && m.periodo <= hoy);
     return filas.map((m) => ({
       ...base(regla, "mensualidad", m.id),
       nivel,

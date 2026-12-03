@@ -43,6 +43,13 @@
       "when": 1796090310446,
       "tag": "0005_continuidad_y_fichas_alumnos",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796313157973,
+      "tag": "0006_reservas_marzo",
+      "breakpoints": true
     }
   ]
 }

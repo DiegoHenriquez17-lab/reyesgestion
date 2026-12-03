@@ -94,7 +94,7 @@ export function Campo({
         {etiqueta}
         {props.required && <span className="text-red-500"> *</span>}
       </span>
-      <input name={nombre} className={cn("campo", err && "border-red-400")} {...props} />
+      <input name={nombre} className={cn("campo", props.type === "file" && "cursor-pointer file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-marca-700 file:px-3 file:py-2 file:font-semibold file:text-white hover:file:bg-marca-800", err && "border-red-400")} {...props} />
       {ayuda && !err && <span className="mt-1 block text-xs text-slate-500">{ayuda}</span>}
       {err && <span className="mt-1 block text-xs text-red-600">{err[0]}</span>}
     </label>

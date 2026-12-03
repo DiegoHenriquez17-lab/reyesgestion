@@ -3,6 +3,8 @@ import { and, asc, desc, eq, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@/server/db";
 import { alertas, alumnos, mensualidades, pagos, recordatorios, reglasAlerta } from "@/server/db/schema";
 import { hoy, periodoActual } from "@/server/fechas";
+import { finDeMes } from "@/lib/fechas";
+import { periodoDeReserva } from "@/lib/reservas";
 import { resumenRecaudacion, tendenciaRecaudacion } from "@/server/informes";
 import { NIVEL_ALERTA_PESO, type NivelAlerta } from "@/lib/constantes";
 
@@ -10,7 +12,8 @@ import { NIVEL_ALERTA_PESO, type NivelAlerta } from "@/lib/constantes";
 export async function datosPanel() {
   const periodo = periodoActual();
   const hoyStr = hoy();
-  const [resumen, tendencia, porVerificar, porConciliar, morosos, activas, reglas, proximos] = await Promise.all([
+  const marzo = periodoDeReserva(hoyStr);
+  const [resumen, tendencia, porVerificar, porConciliar, morosos, activas, reglas, proximos, [caja], [reservas]] = await Promise.all([
     resumenRecaudacion(periodo),
     tendenciaRecaudacion(6),
     db
@@ -38,6 +41,14 @@ export async function datosPanel() {
     db.select().from(alertas).where(eq(alertas.estado, "activa")).orderBy(desc(alertas.ultimaVez)),
     db.select({ codigo: reglasAlerta.codigo, nombre: reglasAlerta.nombre }).from(reglasAlerta),
     db.select().from(recordatorios).where(eq(recordatorios.estado, "pendiente")).orderBy(asc(recordatorios.fecha)).limit(5),
+    db.select({
+      monto: sql<number>`coalesce(sum(${pagos.monto}),0)::int`,
+      reservas: sql<number>`coalesce(sum(${pagos.monto}) filter (where ${pagos.reservaPeriodo} is not null),0)::int`,
+    }).from(pagos).where(and(isNull(pagos.anuladoEn), eq(pagos.estadoVerificacion, "verificado"),
+      sql`${pagos.fechaPago} between ${periodo} and ${finDeMes(periodo)}`)),
+    db.select({ n: sql<number>`count(*)::int`, monto: sql<number>`coalesce(sum(${pagos.monto}),0)::int` })
+      .from(pagos).where(and(isNull(pagos.anuladoEn), eq(pagos.estadoVerificacion, "verificado"),
+        eq(pagos.reservaPeriodo, marzo))),
   ]);
 
   // Agrupar alertas por regla, de la más grave a la menos grave
@@ -60,6 +71,8 @@ export async function datosPanel() {
     tendencia,
     porVerificar: porVerificar[0],
     porConciliar: porConciliar[0],
+    caja,
+    reservas: { ...reservas, periodo: marzo },
     morosos: morosos[0],
     totalAlertas: activas.length,
     alertasRojas: activas.filter((a) => a.nivel === "rojo").length,

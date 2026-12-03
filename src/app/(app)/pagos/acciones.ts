@@ -2,16 +2,19 @@
 
 import { redirect } from "next/navigation";
 import { ejecutarAccion } from "@/server/acciones";
-import { anularPago, cambiarVerificacion, conciliarPago, quitarAplicacion, registrarPago, type Aplicacion } from "@/server/modulos/pagos";
+import { anularPago, cambiarVerificacion, conciliarPago, convertirPagoEnReserva, quitarAplicacion, registrarPago, type Aplicacion } from "@/server/modulos/pagos";
 import { mensualidadesConSaldo } from "@/server/modulos/alumnos";
-import { guardarArchivo } from "@/server/almacenamiento";
+import { guardarArchivo, tipoFuenteDeArchivo } from "@/server/almacenamiento";
 import { contextoAccion } from "@/server/auth/sesion";
 import { db } from "@/server/db";
-import { documentos } from "@/server/db/schema";
+import { documentos, pagos } from "@/server/db/schema";
 import { eq } from "drizzle-orm";
 import { formDataAObjeto } from "@/lib/validaciones";
 import { parsearMonto } from "@/lib/formato";
 import type { ResultadoAccion } from "@/lib/utils";
+import { MONTO_RESERVA, periodoDeReserva } from "@/lib/reservas";
+import { hoy } from "@/server/fechas";
+import { ErrorNegocio } from "@/server/errores";
 
 function leerAplicaciones(fd: FormData): Aplicacion[] {
   const salida: Aplicacion[] = [];
@@ -77,6 +80,33 @@ export async function accionConciliar(pagoId: number, _: unknown, fd: FormData) 
       }),
     { revalidar: [`/pagos/${pagoId}`, "/pagos", "/alumnos", "/"], mensaje: "Pago conciliado." },
   );
+}
+
+export async function accionRegistrarReserva(alumnoId: number, periodo: string, _: unknown, fd: FormData) {
+  const r = await ejecutarAccion(async (ctx) => {
+    if (periodo !== periodoDeReserva(hoy())) throw new ErrorNegocio("La temporada cambió. Vuelve a abrir la ficha para registrar la reserva.");
+    const datos = formDataAObjeto(fd);
+    if (String(datos.fechaPago ?? "") > hoy()) throw new ErrorNegocio("Ingresa la fecha en que recibiste el abono.");
+    const archivo = fd.get("comprobante");
+    const adjunto = archivo instanceof File && archivo.size > 0 ? archivo : null;
+    if (adjunto && !["imagen", "pdf"].includes(tipoFuenteDeArchivo(adjunto.name, adjunto.type) ?? "")) {
+      throw new ErrorNegocio("El comprobante debe ser una foto o un PDF.");
+    }
+    return db.transaction(async (tx) => {
+      const pago = await registrarPago(ctx, {
+        datos: { ...datos, alumnoId, monto: MONTO_RESERVA, verificado: true },
+        origen: adjunto ? "voucher" : "manual",
+      }, tx);
+      const reserva = await convertirPagoEnReserva(ctx, pago.id, periodo, tx);
+      if (adjunto) {
+        const { documento } = await guardarArchivo(adjunto, { tipo: "voucher", usuarioId: ctx.usuarioId, entidadTipo: "pago", entidadId: pago.id }, tx);
+        await tx.update(pagos).set({ documentoId: documento.id }).where(eq(pagos.id, pago.id));
+      }
+      return reserva;
+    });
+  }, { revalidar: [`/alumnos/${alumnoId}`, "/pagos", "/mensualidades", "/alertas", "/"] });
+  if (r.ok) redirect(`/alumnos/${alumnoId}?reserva=1`);
+  return r;
 }
 
 export async function accionVerificar(pagoId: number, _: unknown, fd: FormData) {

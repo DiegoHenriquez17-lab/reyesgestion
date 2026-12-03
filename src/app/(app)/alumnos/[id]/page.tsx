@@ -10,11 +10,12 @@ import { EstadoMensualidadInsignia, EstadoPagoInsignia } from "@/components/ui/e
 import { ESTADO_ALUMNO_ETIQUETA, MEDIO_PAGO_ETIQUETA } from "@/lib/constantes";
 import { formatearFecha, formatearFechaHora, formatearPeriodo, formatearPesos, nombreCompleto } from "@/lib/formato";
 import { formatearRut } from "@/lib/rut";
+import { periodoDeReserva } from "@/lib/reservas";
 import { accionCambiarEstadoMensualidad } from "../../mensualidades/acciones";
 import { accionAdjuntarAlumno, accionAgregarResponsable, accionContinuidad2027, accionEliminarAlumno, accionQuitarResponsable } from "../acciones";
 import { FormularioResponsable } from "./formulario-responsable";
 
-export default async function FichaAlumno({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ creado?: string }> }) {
+export default async function FichaAlumno({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ creado?: string; reserva?: string }> }) {
   const usuario = await requerirUsuario();
   const { id } = await params;
   const sp = await searchParams;
@@ -24,12 +25,17 @@ export default async function FichaAlumno({ params, searchParams }: { params: Pr
   const p = alumno.persona;
   const hoyStr = hoy();
   const puedeEditar = usuario.rol !== "consulta";
+  const periodoReserva = periodoDeReserva(hoyStr);
+  const reserva = ficha.pagos.find((pago) => pago.reservaPeriodo === periodoReserva && !pago.anuladoEn);
+  const marzo = ficha.mensualidades.find((m) => m.periodo === periodoReserva);
+  const saldoMarzo = marzo && ["pendiente", "parcial"].includes(marzo.estado) ? Math.max(0, marzo.monto - marzo.montoPagado) : 0;
   const aplicacionesPorMes = new Map<number, typeof ficha.aplicaciones>();
   for (const a of ficha.aplicaciones) aplicacionesPorMes.set(a.mensualidadId, [...(aplicacionesPorMes.get(a.mensualidadId) ?? []), a]);
 
   return (
     <>
       {sp.creado && <div className="mb-4"><Aviso tipo="exito">Alumno creado correctamente.</Aviso></div>}
+      {sp.reserva && <div className="mb-4"><Aviso tipo="exito">Reserva guardada y abonada a marzo.</Aviso></div>}
       <EncabezadoPagina
         volver={{ href: "/alumnos", texto: "Alumnos" }}
         titulo={nombreCompleto(p)}
@@ -50,6 +56,9 @@ export default async function FichaAlumno({ params, searchParams }: { params: Pr
               <BotonEnlace href={`/pagos/nuevo?alumno=${alumno.id}`} variante="exito">
                 Registrar pago
               </BotonEnlace>
+              <BotonEnlace href={reserva ? "/pagos/" + reserva.id : `/alumnos/${alumno.id}/reserva`} variante="secundario">
+                {reserva ? "Ver reserva" : "Reserva"}
+              </BotonEnlace>
               <BotonEnlace href={`/devoluciones?alumno=${alumno.id}`} variante="secundario">Devoluciones</BotonEnlace>
             </>
           )
@@ -62,6 +71,20 @@ export default async function FichaAlumno({ params, searchParams }: { params: Pr
         <Indicador etiqueta="Total pagado" valor={formatearPesos(resumen.totalPagado)} color="verde" />
         <Indicador etiqueta="Tarifa mensual" valor={alumno.tarifaMensual == null ? "Sin definir" : formatearPesos(alumno.tarifaMensual)} detalle={alumno.diaVencimiento ? `Vence el día ${alumno.diaVencimiento}` : "Vencimiento general"} />
       </div>
+
+      {reserva && marzo && (
+        <div className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-bold text-emerald-950">Reserva de {formatearPeriodo(periodoReserva)}</h2>
+              <p className="text-sm text-emerald-900">{formatearPesos(reserva.monto)} abonados a la mensualidad de {formatearPesos(marzo.monto)}.</p>
+            </div>
+            <div className="text-sm text-emerald-900">
+              {saldoMarzo ? <><strong>{formatearPesos(saldoMarzo)} por pagar</strong> · vence el {formatearFecha(marzo.fechaVencimiento)}</> : <strong>Sin saldo pendiente de marzo</strong>}
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">

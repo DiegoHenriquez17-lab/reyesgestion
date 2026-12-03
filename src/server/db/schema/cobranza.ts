@@ -67,6 +67,7 @@ export const pagos = pgTable(
     estadoVerificacion: text({ enum: ESTADOS_VERIFICACION }).notNull().default("verificado"),
     estadoConciliacion: text({ enum: ESTADOS_CONCILIACION }).notNull().default("por_conciliar"),
     montoAplicado: integer().notNull().default(0),
+    reservaPeriodo: date({ mode: "string" }),
     origen: text({ enum: ORIGENES_PAGO }).notNull().default("manual"),
     documentoId: integer().references(() => documentos.id),
     importacionId: integer().references(() => importaciones.id),
@@ -83,6 +84,9 @@ export const pagos = pgTable(
     index("pagos_estados_idx").on(t.estadoVerificacion, t.estadoConciliacion),
     index("pagos_operacion_idx").on(t.numeroOperacion),
     check("pagos_monto_ck", sql`${t.monto} > 0 and ${t.montoAplicado} >= 0 and ${t.montoAplicado} <= ${t.monto}`),
+    check("pagos_reserva_ck", sql`${t.reservaPeriodo} is null or (${t.alumnoId} is not null and ${t.monto} = 30000 and extract(month from ${t.reservaPeriodo}) = 3 and extract(day from ${t.reservaPeriodo}) = 1)`),
+    uniqueIndex("pagos_reserva_alumno_periodo_uq").on(t.alumnoId, t.reservaPeriodo)
+      .where(sql`${t.reservaPeriodo} is not null and ${t.anuladoEn} is null`),
   ],
 );
 
