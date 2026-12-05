@@ -1,3 +1,4 @@
+import { FilasPaginadas } from "@/components/ui/filas-paginadas";
 import Link from "next/link";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { EncabezadoPagina, Insignia, Tarjeta } from "@/components/ui/basicos";
@@ -75,7 +76,7 @@ export default async function PaginaFlota() {
   const hoyLocal = hoy();
   const [listaBuses, listaConductores, documentos, planes, historial, personasSinFicha] = await Promise.all([
     db.select({ id: buses.id, numero: buses.numero, km: kmActualSql }).from(buses).where(isNull(buses.eliminadoEn)).orderBy(asc(buses.numero)),
-    listarConductores(), listarDocumentosControl(), listarPlanes(), listarMantenciones(30),
+    listarConductores(), listarDocumentosControl(), listarPlanes(), listarMantenciones(),
     editable ? db.select({ id: personas.id, nombres: personas.nombres, apellidos: personas.apellidos, rut: personas.rut }).from(personas)
       .leftJoin(conductores, eq(conductores.personaId, personas.id)).where(and(isNull(conductores.id), isNull(personas.eliminadoEn))).orderBy(asc(personas.apellidos), asc(personas.nombres)) : [],
   ]);
@@ -103,7 +104,7 @@ export default async function PaginaFlota() {
             </div>
           </details>}
           {listaConductores.length === 0 && <p className="text-sm text-slate-600">Sin conductores registrados.</p>}
-          <ul className="divide-y divide-slate-100">
+          <FilasPaginadas etiqueta="Páginas de conductores" claseLista="divide-y divide-slate-100" anclas={listaConductores.map(({ conductor }) => `conductor-${conductor.id}`)} filas=
             {listaConductores.map(({ conductor, persona }) => <li key={conductor.id} id={`conductor-${conductor.id}`} className="space-y-2 py-3">
               <div className="flex flex-wrap items-center gap-3 text-sm">
                 <Link className="enlace font-semibold" href={`/personas/${persona.id}`}>{nombreCompleto(persona)}</Link>
@@ -118,7 +119,7 @@ export default async function PaginaFlota() {
                 </Formulario>
               </details>}
             </li>)}
-          </ul>
+           />
         </Tarjeta>
       </section>
 
@@ -133,7 +134,7 @@ export default async function PaginaFlota() {
             ))}
           </div>}
           {documentos.length === 0 && <p className="text-sm text-slate-600">Sin documentos registrados.</p>}
-          <ul className="divide-y divide-slate-100">
+          <FilasPaginadas etiqueta="Páginas de documentos de flota" claseLista="divide-y divide-slate-100" anclas={documentos.map(({ documento }) => `documento-${documento.id}`)} filas=
             {documentos.map(({ documento: d, bus, nombres, apellidos }) => <li key={d.id} id={`documento-${d.id}`} className="space-y-2 py-3">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                 <strong>{d.tipo}</strong><span>{bus ? `Bus ${bus}` : `${nombres ?? ""} ${apellidos ?? ""}`}</span>
@@ -151,7 +152,7 @@ export default async function PaginaFlota() {
                 </div>
               </details>}
             </li>)}
-          </ul>
+           />
         </Tarjeta>
       </section>
 
@@ -175,7 +176,7 @@ export default async function PaginaFlota() {
           </div>}
           {listaBuses.length > 0 && <ul className="mb-3 flex flex-wrap gap-2">{listaBuses.map((b) => <li key={b.id}><Insignia>Bus {b.numero} · {numero(b.km)}</Insignia></li>)}</ul>}
           {planes.length === 0 && <p className="text-sm text-slate-600">Sin planes registrados.</p>}
-          <ul className="divide-y divide-slate-100">
+          <FilasPaginadas etiqueta="Páginas de planes de mantención" claseLista="divide-y divide-slate-100" anclas={planes.map(({ plan }) => `plan-${plan.id}`)} filas=
             {planes.map(({ plan, numero: bus }) => <li key={plan.id} id={`plan-${plan.id}`} className="space-y-2 py-3">
               <p className="text-sm"><strong>Bus {bus} · {plan.tarea}</strong>{plan.activo ? ` · ${[plan.proximaFecha && formatearFecha(plan.proximaFecha), plan.proximoKm !== null && numero(plan.proximoKm)].filter(Boolean).join(" / ")}` : " · Inactivo"}</p>
               {editable && <details>
@@ -193,13 +194,13 @@ export default async function PaginaFlota() {
                 </div>
               </details>}
             </li>)}
-          </ul>
+           />
         </Tarjeta>
         <Tarjeta titulo="Mantenciones realizadas">
           {historial.length === 0 && <p className="text-sm text-slate-600">Sin mantenciones registradas.</p>}
-          <ul className="divide-y divide-slate-100 text-sm">
+          <FilasPaginadas etiqueta="Páginas de mantenciones" claseLista="divide-y divide-slate-100 text-sm" filas=
             {historial.map(({ mantencion: m, numero: bus }) => <li key={m.id} className="py-2"><strong>Bus {bus} · {m.tarea}</strong> · {formatearFecha(m.fecha)} · {formatearPesos(m.costo)}{m.observaciones && <p>{m.observaciones}</p>}</li>)}
-          </ul>
+           />
           <Link className="enlace mt-3 inline-block text-sm" href="/informes/gastos_mantencion">Ver informe de gastos</Link>
         </Tarjeta>
       </section>

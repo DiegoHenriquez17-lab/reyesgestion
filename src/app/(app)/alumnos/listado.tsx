@@ -8,9 +8,10 @@ import { ESTADOS_ALUMNO, ESTADO_ALUMNO_ETIQUETA } from "@/lib/constantes";
 import { formatearPesos, nombreCompleto } from "@/lib/formato";
 import { formatearRut } from "@/lib/rut";
 import { normalizarTexto } from "@/lib/texto";
+import { Paginador } from "@/components/ui/paginador";
+import { cortarPagina } from "@/lib/paginacion";
 import type { listarAlumnos } from "@/server/modulos/alumnos";
 
-const POR_PAGINA = 40;
 const sinSeparadores = (texto: string) => texto.replace(/[.\-]/g, "");
 
 export function ListadoAlumnos({ alumnos, buses, servicios, puedeEditar }: {
@@ -34,18 +35,17 @@ export function ListadoAlumnos({ alumnos, buses, servicios, puedeEditar }: {
     palabras.every((palabra) => a.busqueda.includes(palabra) ||
       (/\d/.test(palabra) && sinSeparadores(a.busqueda).includes(sinSeparadores(palabra)))),
   );
-  const paginas = Math.max(1, Math.ceil(lista.length / POR_PAGINA));
-  const pagina = Math.min(paginas, Math.max(1, Math.trunc(Number(params.get("pagina"))) || 1));
-  const visibles = lista.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA);
+  const { filas: visibles, rango } = cortarPagina(lista, params.get("pagina") ?? undefined);
   const deudaTotal = lista.reduce((suma, a) => suma + a.deuda, 0);
   const filtra = !!(q || bus || servicio || continuidad || deuda || estado !== "activo");
 
   function actualizar(campo: string, valor: string) {
     const url = new URL(window.location.href);
-    if (valor) url.searchParams.set(campo, valor);
+    if (valor && !(campo === "pagina" && valor === "1")) url.searchParams.set(campo, valor);
     else url.searchParams.delete(campo);
     if (campo !== "pagina") url.searchParams.delete("pagina");
-    window.history.replaceState(null, "", url.pathname + url.search);
+    if (campo === "pagina") window.history.pushState(null, "", url.pathname + url.search);
+    else window.history.replaceState(null, "", url.pathname + url.search);
   }
 
   return (
@@ -88,6 +88,7 @@ export function ListadoAlumnos({ alumnos, buses, servicios, puedeEditar }: {
       <p className="mb-3 text-sm text-slate-600" aria-live="polite" aria-atomic="true">
         {lista.length} {lista.length === 1 ? "alumno" : "alumnos"}{deudaTotal > 0 && ` · deuda vencida ${formatearPesos(deudaTotal)}`}
       </p>
+      <Paginador rango={rango} etiqueta="Páginas de alumnos" cambiarPagina={(pagina) => actualizar("pagina", String(pagina))} />
       {lista.length === 0 ? (
         <EstadoVacio titulo={filtra ? "No hay alumnos con estos filtros" : "No hay alumnos activos"}
           accion={puedeEditar && !filtra ? <BotonEnlace href="/alumnos/nuevo">Crear alumno</BotonEnlace> : undefined} />
@@ -151,17 +152,6 @@ export function ListadoAlumnos({ alumnos, buses, servicios, puedeEditar }: {
             </tbody>
           </table>
         </div>
-      )}
-      {paginas > 1 && (
-        <nav aria-label="Páginas de alumnos" className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <span className="text-sm text-slate-600">Página {pagina} de {paginas}</span>
-          <div className="flex gap-2">
-            <button type="button" disabled={pagina === 1} onClick={() => actualizar("pagina", String(pagina - 1))}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold disabled:opacity-40">Anterior</button>
-            <button type="button" disabled={pagina === paginas} onClick={() => actualizar("pagina", String(pagina + 1))}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold disabled:opacity-40">Siguiente</button>
-          </div>
-        </nav>
       )}
     </>
   );

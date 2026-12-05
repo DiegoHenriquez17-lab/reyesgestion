@@ -1,3 +1,5 @@
+import { Paginador } from "@/components/ui/paginador";
+import { cortarPagina } from "@/lib/paginacion";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requerirUsuario } from "@/server/auth/sesion";
@@ -13,12 +15,13 @@ import { formatearRut } from "@/lib/rut";
 import { accionAnularPago, accionConciliar, accionMensualidadesDeAlumno, accionQuitarAplicacion, accionVerificar } from "../acciones";
 import { ConciliacionManual, TarjetaSugerencia } from "./conciliacion";
 
-export default async function DetallePago({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ registrado?: string }> }) {
+export default async function DetallePago({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ registrado?: string; pagina?: string }> }) {
   const usuario = await requerirUsuario();
   const { id } = await params;
   const sp = await searchParams;
   const pago = await obtenerPago(Number(id));
   if (!pago) notFound();
+  const { filas: aplicaciones, rango } = cortarPagina(pago.aplicaciones, sp.pagina);
   const puedeEditar = usuario.rol !== "consulta";
   const disponible = pago.monto - pago.montoAplicado;
   const conciliable = !pago.anuladoEn && !pago.reservaPeriodo && pago.estadoVerificacion !== "rechazado" && disponible > 0;
@@ -80,6 +83,7 @@ export default async function DetallePago({ params, searchParams }: { params: Pr
 
           {pago.aplicaciones.length > 0 && (
             <Tarjeta titulo="Aplicado a">
+              <Paginador rango={rango} etiqueta="Páginas de cuotas aplicadas" ruta={`/pagos/${id}`} filtros={sp} />
               <table className="tabla">
                 <thead>
                   <tr>
@@ -90,7 +94,7 @@ export default async function DetallePago({ params, searchParams }: { params: Pr
                   </tr>
                 </thead>
                 <tbody>
-                  {pago.aplicaciones.map((a) => (
+                  {aplicaciones.map((a) => (
                     <tr key={a.id}>
                       <td>
                         <Link href={`/alumnos/${a.mensualidad.alumnoId}`} className="enlace">

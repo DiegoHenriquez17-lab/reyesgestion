@@ -1,5 +1,6 @@
 import "server-only";
-import { asc, eq, sql } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
+import { rangoPagina, REGISTROS_POR_PAGINA } from "@/lib/paginacion";
 import { z } from "zod";
 import { db } from "@/server/db";
 import { recordatorios } from "@/server/db/schema";
@@ -45,11 +46,10 @@ export async function cambiarEstadoRecordatorio(ctx: Contexto, id: number, estad
   });
 }
 
-export async function listarRecordatorios(soloPendientes = true) {
-  return db
-    .select()
-    .from(recordatorios)
-    .where(soloPendientes ? eq(recordatorios.estado, "pendiente") : sql`true`)
-    .orderBy(asc(recordatorios.fecha))
-    .limit(200);
+export async function listarRecordatorios(soloPendientes = true, pagina?: string) {
+  const condicion = soloPendientes ? eq(recordatorios.estado, "pendiente") : undefined;
+  const rango = rangoPagina(await db.$count(recordatorios, condicion), pagina);
+  const filas = await db.select().from(recordatorios).where(condicion)
+    .orderBy(asc(recordatorios.fecha), asc(recordatorios.id)).limit(REGISTROS_POR_PAGINA).offset(rango.desde);
+  return { filas, rango };
 }

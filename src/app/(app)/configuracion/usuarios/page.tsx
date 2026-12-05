@@ -1,3 +1,5 @@
+import { Paginador } from "@/components/ui/paginador";
+import { cortarPagina } from "@/lib/paginacion";
 import { asc } from "drizzle-orm";
 import { requerirUsuario } from "@/server/auth/sesion";
 import { db } from "@/server/db";
@@ -10,12 +12,14 @@ import { FormularioUsuario } from "./formulario";
 
 export const metadata = { title: "Usuarios" };
 
-export default async function PaginaUsuarios() {
+export default async function PaginaUsuarios({ searchParams }: { searchParams: Promise<{ pagina?: string }> }) {
   await requerirUsuario(["admin"]);
   const lista = await db
     .select({ id: usuarios.id, nombre: usuarios.nombre, email: usuarios.email, rol: usuarios.rol, activo: usuarios.activo, ultimoAcceso: usuarios.ultimoAcceso })
     .from(usuarios)
     .orderBy(asc(usuarios.nombre));
+  const sp = await searchParams;
+  const { filas, rango } = cortarPagina(lista, sp.pagina);
   return (
     <>
       <EncabezadoPagina
@@ -26,8 +30,9 @@ export default async function PaginaUsuarios() {
       <Tarjeta titulo="Nuevo usuario" className="mb-6">
         <FormularioUsuario accion={accionGuardarUsuario.bind(null, null)} />
       </Tarjeta>
+      <Paginador rango={rango} etiqueta="Páginas de usuarios" ruta="/configuracion/usuarios" filtros={sp} />
       <div className="space-y-3">
-        {lista.map((u) => (
+        {filas.map((u) => (
           <details key={u.id} className="tarjeta p-4">
             <summary className="flex cursor-pointer list-none flex-wrap items-center gap-3">
               <span className="font-bold">{u.nombre}</span>

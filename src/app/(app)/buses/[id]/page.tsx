@@ -1,3 +1,5 @@
+import { Paginador } from "@/components/ui/paginador";
+import { cortarPagina } from "@/lib/paginacion";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { AccionConMotivo } from "@/components/ui/acciones";
@@ -15,7 +17,7 @@ import { FormularioBus } from "../formulario";
 
 export const metadata = { title: "Ficha del bus" };
 
-export default async function FichaBus({ params }: { params: Promise<{ id: string }> }) {
+export default async function FichaBus({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ pagina?: string }> }) {
   await requerirUsuario(["admin", "operador"]);
   const { id } = await params;
   if (!/^\d{1,10}$/.test(id) || Number(id) > 2147483647) notFound();
@@ -29,6 +31,8 @@ export default async function FichaBus({ params }: { params: Promise<{ id: strin
   ]);
   if (!bus) notFound();
   const fecha = hoy();
+  const sp = await searchParams;
+  const { filas, rango } = cortarPagina(lista, sp.pagina);
 
   return (
     <div className="space-y-6">
@@ -51,8 +55,9 @@ export default async function FichaBus({ params }: { params: Promise<{ id: strin
       <section id="documentos" className="grid scroll-mt-20 items-start gap-5 lg:grid-cols-5">
         <Tarjeta titulo="Documentos del bus" className="lg:col-span-3">
           {lista.length === 0 && <p className="text-sm text-slate-600">Este bus todavía no tiene documentos registrados.</p>}
+          <Paginador rango={rango} etiqueta="Páginas de documentos del bus" ruta={`/buses/${busId}`} filtros={sp} ancla="documentos" />
           <ul className="divide-y divide-slate-100">
-            {lista.map(({ documento, archivo }) => (
+            {filas.map(({ documento, archivo }) => (
               <li key={documento.id} className="space-y-2 py-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <strong className="text-sm">{documento.tipo}</strong>

@@ -1,12 +1,14 @@
+import { Paginador } from "@/components/ui/paginador";
+import { rangoPagina, REGISTROS_POR_PAGINA } from "@/lib/paginacion";
 import Link from "next/link";
-import { and, desc, eq, type SQL } from "drizzle-orm";
+import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import { requerirUsuario } from "@/server/auth/sesion";
 import { db } from "@/server/db";
 import { alertas, reglasAlerta } from "@/server/db/schema";
 import { hoy } from "@/server/fechas";
 import { AccionConMotivo, BotonAccion } from "@/components/ui/acciones";
 import { BotonEnlace, EncabezadoPagina, EstadoVacio, Insignia, colorNivel, puntoNivel } from "@/components/ui/basicos";
-import { MODULO_ETIQUETA, NIVEL_ALERTA_ETIQUETA, NIVEL_ALERTA_PESO, type EstadoAlerta } from "@/lib/constantes";
+import { MODULO_ETIQUETA, NIVEL_ALERTA_ETIQUETA, NIVEL_ALERTA_PESO, NIVELES_ALERTA, type EstadoAlerta } from "@/lib/constantes";
 import { sumarDias } from "@/lib/fechas";
 import { formatearFecha } from "@/lib/formato";
 import { cn } from "@/lib/utils";
@@ -14,19 +16,25 @@ import { accionDescartar, accionPosponer, accionReactivar, accionRecalcular } fr
 
 export const metadata = { title: "Alertas" };
 
-export default async function PaginaAlertas({ searchParams }: { searchParams: Promise<{ estado?: string; regla?: string; nivel?: string }> }) {
+export default async function PaginaAlertas({ searchParams }: { searchParams: Promise<{ estado?: string; regla?: string; nivel?: string; pagina?: string }> }) {
   const usuario = await requerirUsuario();
   const sp = await searchParams;
   const estado = (sp.estado ?? "activa") as EstadoAlerta;
   const condiciones: SQL[] = [eq(alertas.estado, estado)];
   if (sp.regla) condiciones.push(eq(alertas.reglaCodigo, sp.regla));
   if (sp.nivel) condiciones.push(eq(alertas.nivel, sp.nivel as never));
-  const [lista, reglas] = await Promise.all([
-    db.select().from(alertas).where(and(...condiciones)).orderBy(desc(alertas.ultimaVez)).limit(500),
+  const condicion = and(...condiciones);
+  const [total, reglas] = await Promise.all([
+    db.$count(alertas, condicion),
     db.select().from(reglasAlerta),
   ]);
   const nombres = new Map(reglas.map((r) => [r.codigo, r.nombre]));
-  const ordenadas = lista.sort((a, b) => NIVEL_ALERTA_PESO[b.nivel] - NIVEL_ALERTA_PESO[a.nivel]);
+  const rango = rangoPagina(total, sp.pagina);
+  const prioridad = sql`case ${alertas.nivel} ${sql.join(NIVELES_ALERTA.map((nivel) =>
+    sql`when ${nivel} then ${NIVEL_ALERTA_PESO[nivel]}::int`), sql` `)} end`;
+  const ordenadas = await db.select().from(alertas).where(condicion)
+    .orderBy(desc(prioridad), desc(alertas.ultimaVez), desc(alertas.id))
+    .limit(REGISTROS_POR_PAGINA).offset(rango.desde);
   const enUnaSemana = sumarDias(hoy(), 7);
   const puedeEditar = usuario.rol !== "consulta";
 
@@ -72,6 +80,7 @@ export default async function PaginaAlertas({ searchParams }: { searchParams: Pr
         </form>
       </div>
 
+      <Paginador rango={rango} etiqueta="Páginas de alertas" ruta="/alertas" filtros={sp} />
       {ordenadas.length === 0 ? (
         <EstadoVacio titulo="No hay alertas en esta vista" />
       ) : (

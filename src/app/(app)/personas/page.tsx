@@ -1,3 +1,4 @@
+import { Paginador } from "@/components/ui/paginador";
 import Link from "next/link";
 import { requerirUsuario } from "@/server/auth/sesion";
 import { listarPersonas } from "@/server/modulos/personas";
@@ -7,10 +8,11 @@ import { formatearRut } from "@/lib/rut";
 
 export const metadata = { title: "Personas" };
 
-export default async function PaginaPersonas({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+export default async function PaginaPersonas({ searchParams }: { searchParams: Promise<{ q?: string; pagina?: string }> }) {
   await requerirUsuario();
-  const { q } = await searchParams;
-  const lista = await listarPersonas(q, 200);
+  const sp = await searchParams;
+  const { q } = sp;
+  const { filas: lista, rango } = await listarPersonas(q, sp.pagina);
   return (
     <>
       <EncabezadoPagina titulo="Personas" descripcion="Registro único de personas (alumnos, apoderados, pagadores). Desde aquí puedes fusionar fichas duplicadas." />
@@ -18,6 +20,7 @@ export default async function PaginaPersonas({ searchParams }: { searchParams: P
         <input name="q" defaultValue={q} placeholder="Nombre, RUT, teléfono…" className="campo" />
         <button className="rounded-lg bg-slate-800 px-4 text-sm font-semibold text-white">Buscar</button>
       </form>
+      <Paginador rango={rango} etiqueta="Páginas de personas" ruta="/personas" filtros={sp} />
       <div className="tarjeta overflow-x-auto">
         <table className="tabla">
           <thead>

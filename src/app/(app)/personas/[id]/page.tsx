@@ -1,3 +1,6 @@
+import { Paginador } from "@/components/ui/paginador";
+import { cortarPagina } from "@/lib/paginacion";
+import { FilasPaginadas } from "@/components/ui/filas-paginadas";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requerirUsuario } from "@/server/auth/sesion";
@@ -10,12 +13,14 @@ import { formatearRut } from "@/lib/rut";
 import { accionEditarPersona, accionFusionar } from "../acciones";
 import { FormularioPersona } from "./formulario";
 
-export default async function FichaPersona({ params }: { params: Promise<{ id: string }> }) {
+export default async function FichaPersona({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ pagos?: string }> }) {
   const usuario = await requerirUsuario();
   const { id } = await params;
   const persona = await obtenerPersona(Number(id));
   if (!persona) notFound();
   const [rel, dupes] = await Promise.all([relacionesDePersona(persona.id), posiblesDuplicados(persona, { excluirId: persona.id })]);
+  const sp = await searchParams;
+  const pagos = cortarPagina(rel.pagosRealizados, sp.pagos);
   const puedeEditar = usuario.rol !== "consulta";
 
   return (
@@ -40,11 +45,11 @@ export default async function FichaPersona({ params }: { params: Promise<{ id: s
         <div className="space-y-6 lg:col-span-2">
           {rel.conductor && <Tarjeta titulo="Como conductor"><Link className="enlace" href={`/flota#conductor-${rel.conductor.id}`}>Ver ficha de conductor</Link></Tarjeta>}
           {(rel.clienteCotizaciones.length > 0 || rel.clienteViajes.length > 0 || rel.clienteContratos.length > 0) && <Tarjeta titulo="Como cliente">
-            <ul className="space-y-2 text-sm">
-              {rel.clienteCotizaciones.map((c) => <li key={`c-${c.id}`}><Link className="enlace" href={`/operaciones#cotizacion-${c.id}`}>Cotización #{c.id} · {formatearFecha(c.fechaServicio)}</Link></li>)}
-              {rel.clienteViajes.map((v) => <li key={`v-${v.id}`}><Link className="enlace" href={`/operaciones#viaje-${v.id}`}>Viaje #{v.id} · {formatearFecha(v.fecha)}</Link></li>)}
-              {rel.clienteContratos.map((c) => <li key={`t-${c.id}`}><Link className="enlace" href={`/operaciones#contrato-${c.id}`}>{c.titulo}</Link></li>)}
-            </ul>
+            <FilasPaginadas etiqueta="Páginas de operaciones del cliente" claseLista="space-y-2 text-sm" filas={[
+              ...rel.clienteCotizaciones.map((c) => <li key={`c-${c.id}`}><Link className="enlace" href={`/operaciones#cotizacion-${c.id}`}>Cotización #{c.id} · {formatearFecha(c.fechaServicio)}</Link></li>),
+              ...rel.clienteViajes.map((v) => <li key={`v-${v.id}`}><Link className="enlace" href={`/operaciones#viaje-${v.id}`}>Viaje #{v.id} · {formatearFecha(v.fecha)}</Link></li>),
+              ...rel.clienteContratos.map((c) => <li key={`t-${c.id}`}><Link className="enlace" href={`/operaciones#contrato-${c.id}`}>{c.titulo}</Link></li>),
+            ]} />
           </Tarjeta>}
           {rel.comoAlumno && (
             <Tarjeta titulo="Como alumno">
@@ -58,7 +63,7 @@ export default async function FichaPersona({ params }: { params: Promise<{ id: s
           )}
           {rel.comoResponsable.length > 0 && (
             <Tarjeta titulo="Alumnos a cargo">
-              <ul className="space-y-2">
+              <FilasPaginadas etiqueta="Páginas de alumnos a cargo" claseLista="space-y-2" filas=
                 {rel.comoResponsable.map((r) => (
                   <li key={r.id} className="flex flex-wrap items-center gap-2">
                     <Link href={`/alumnos/${r.alumnoId}`} className="enlace">
@@ -70,16 +75,17 @@ export default async function FichaPersona({ params }: { params: Promise<{ id: s
                     {r.alumno.bus && <span className="text-xs text-slate-500">Bus {r.alumno.bus.numero}</span>}
                   </li>
                 ))}
-              </ul>
+               />
             </Tarjeta>
           )}
           <Tarjeta titulo="Pagos realizados">
+            <Paginador rango={pagos.rango} etiqueta="Páginas de pagos realizados" ruta={`/personas/${id}`} filtros={sp} parametro="pagos" />
             {rel.pagosRealizados.length === 0 ? (
               <p className="text-sm text-slate-500">Sin pagos asociados como pagador.</p>
             ) : (
               <table className="tabla">
                 <tbody>
-                  {rel.pagosRealizados.map((p) => (
+                  {pagos.filas.map((p) => (
                     <tr key={p.id}>
                       <td>
                         <Link href={`/pagos/${p.id}`} className="enlace">
@@ -116,13 +122,13 @@ export default async function FichaPersona({ params }: { params: Promise<{ id: s
           </Tarjeta>
           {rel.alias.length > 0 && (
             <Tarjeta titulo="También aparece como">
-              <ul className="space-y-1 text-sm">
+              <FilasPaginadas etiqueta="Páginas de nombres alternativos" claseLista="space-y-1 text-sm" filas=
                 {rel.alias.map((a) => (
                   <li key={a.id}>
                     {a.alias} <span className="text-xs text-slate-500">({a.origen})</span>
                   </li>
                 ))}
-              </ul>
+               />
             </Tarjeta>
           )}
           {dupes.length > 0 && puedeEditar && (

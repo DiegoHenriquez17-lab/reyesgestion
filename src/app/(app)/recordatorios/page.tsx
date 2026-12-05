@@ -1,3 +1,4 @@
+import { Paginador } from "@/components/ui/paginador";
 import { requerirUsuario } from "@/server/auth/sesion";
 import { listarRecordatorios } from "@/server/modulos/recordatorios";
 import { hoy } from "@/server/fechas";
@@ -10,10 +11,10 @@ import { FormularioRecordatorio } from "./formulario";
 
 export const metadata = { title: "Recordatorios" };
 
-export default async function PaginaRecordatorios({ searchParams }: { searchParams: Promise<{ todos?: string }> }) {
+export default async function PaginaRecordatorios({ searchParams }: { searchParams: Promise<{ todos?: string; pagina?: string }> }) {
   const usuario = await requerirUsuario();
   const sp = await searchParams;
-  const lista = await listarRecordatorios(!sp.todos);
+  const { filas: lista, rango } = await listarRecordatorios(!sp.todos, sp.pagina);
   const hoyStr = hoy();
   return (
     <>
@@ -25,6 +26,7 @@ export default async function PaginaRecordatorios({ searchParams }: { searchPara
           </Tarjeta>
         )}
         <div className="lg:col-span-2">
+          <Paginador rango={rango} etiqueta="Páginas de recordatorios" ruta="/recordatorios" filtros={sp} />
           {lista.length === 0 ? (
             <EstadoVacio titulo="Sin recordatorios pendientes" />
           ) : (

@@ -1,3 +1,5 @@
+import { Paginador } from "@/components/ui/paginador";
+import { cortarPagina } from "@/lib/paginacion";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requerirUsuario } from "@/server/auth/sesion";
@@ -15,7 +17,7 @@ import { accionCambiarEstadoMensualidad } from "../../mensualidades/acciones";
 import { accionAdjuntarAlumno, accionAgregarResponsable, accionContinuidad2027, accionEliminarAlumno, accionQuitarResponsable } from "../acciones";
 import { FormularioResponsable } from "./formulario-responsable";
 
-export default async function FichaAlumno({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ creado?: string; reserva?: string }> }) {
+export default async function FichaAlumno({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ creado?: string; reserva?: string; cuotas?: string; pagos?: string; historial?: string; documentos?: string; responsables?: string }> }) {
   const usuario = await requerirUsuario();
   const { id } = await params;
   const sp = await searchParams;
@@ -23,6 +25,12 @@ export default async function FichaAlumno({ params, searchParams }: { params: Pr
   if (!ficha) notFound();
   const { alumno, estadoVigente, resumen } = ficha;
   const p = alumno.persona;
+  const ruta = `/alumnos/${alumno.id}`;
+  const cuotas = cortarPagina(ficha.mensualidades, sp.cuotas);
+  const pagos = cortarPagina(ficha.pagos, sp.pagos);
+  const historial = cortarPagina(ficha.historial, sp.historial);
+  const documentos = cortarPagina(ficha.documentos, sp.documentos);
+  const responsables = cortarPagina([...alumno.responsables].sort((a, b) => Number(b.esTitular) - Number(a.esTitular)), sp.responsables);
   const hoyStr = hoy();
   const puedeEditar = usuario.rol !== "consulta";
   const periodoReserva = periodoDeReserva(hoyStr);
@@ -89,6 +97,7 @@ export default async function FichaAlumno({ params, searchParams }: { params: Pr
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
           <Tarjeta titulo="Mensualidades">
+            <Paginador rango={cuotas.rango} etiqueta="Páginas de mensualidades" ruta={ruta} filtros={sp} parametro="cuotas" />
             {ficha.mensualidades.length === 0 ? (
               <p className="text-sm text-slate-500">
                 Aún no hay mensualidades. Se generan en{" "}
@@ -112,7 +121,7 @@ export default async function FichaAlumno({ params, searchParams }: { params: Pr
                     </tr>
                   </thead>
                   <tbody>
-                    {ficha.mensualidades.map((m) => {
+                    {cuotas.filas.map((m) => {
                       const vencida = m.fechaVencimiento < hoyStr;
                       const aps = aplicacionesPorMes.get(m.id) ?? [];
                       return (
@@ -173,6 +182,7 @@ export default async function FichaAlumno({ params, searchParams }: { params: Pr
           </Tarjeta>
 
           <Tarjeta titulo="Pagos">
+            <Paginador rango={pagos.rango} etiqueta="Páginas de pagos" ruta={ruta} filtros={sp} parametro="pagos" />
             {ficha.pagos.length === 0 ? (
               <p className="text-sm text-slate-500">Sin pagos registrados.</p>
             ) : (
@@ -188,7 +198,7 @@ export default async function FichaAlumno({ params, searchParams }: { params: Pr
                     </tr>
                   </thead>
                   <tbody>
-                    {ficha.pagos.map((pg) => (
+                    {pagos.filas.map((pg) => (
                       <tr key={pg.id}>
                         <td>
                           <Link href={`/pagos/${pg.id}`} className="enlace">
@@ -215,11 +225,12 @@ export default async function FichaAlumno({ params, searchParams }: { params: Pr
           </Tarjeta>
 
           <Tarjeta titulo="Historial de cambios">
+            <Paginador rango={historial.rango} etiqueta="Páginas de historial de cambios" ruta={ruta} filtros={sp} parametro="historial" />
             {ficha.historial.length === 0 ? (
               <p className="text-sm text-slate-500">Sin movimientos.</p>
             ) : (
               <ol className="space-y-3">
-                {ficha.historial.map((h) => (
+                {historial.filas.map((h) => (
                   <li key={h.id} className="border-l-2 border-slate-200 pl-3 text-sm">
                     <p className="text-xs text-slate-500">
                       {formatearFechaHora(h.fecha)} · {h.usuario ?? "Sistema"} · <span className="font-mono">{h.accion}</span>
@@ -279,11 +290,10 @@ export default async function FichaAlumno({ params, searchParams }: { params: Pr
           </Tarjeta>
 
           <Tarjeta titulo="Apoderados y pagadores">
+            <Paginador rango={responsables.rango} etiqueta="Páginas de apoderados y pagadores" ruta={ruta} filtros={sp} parametro="responsables" />
             {alumno.responsables.length === 0 && <p className="mb-3 text-sm text-slate-500">Sin apoderados registrados.</p>}
             <ul className="mb-3 space-y-3">
-              {alumno.responsables
-                .sort((a, b) => Number(b.esTitular) - Number(a.esTitular))
-                .map((r) => (
+              {responsables.filas.map((r) => (
                   <li key={r.id} className="flex items-start justify-between gap-2">
                     <div>
                       <Link href={`/personas/${r.persona.id}`} className="enlace text-sm">
@@ -309,11 +319,12 @@ export default async function FichaAlumno({ params, searchParams }: { params: Pr
           </Tarjeta>
 
           <Tarjeta titulo="Documentos">
+            <Paginador rango={documentos.rango} etiqueta="Páginas de documentos" ruta={ruta} filtros={sp} parametro="documentos" />
             {ficha.documentos.length === 0 ? (
               <p className="text-sm text-slate-500">Sin documentos.</p>
             ) : (
               <ul className="space-y-1 text-sm">
-                {ficha.documentos.map((d) => (
+                {documentos.filas.map((d) => (
                   <li key={d.id}>
                     <a href={`/api/documentos/${d.id}`} target="_blank" className="enlace">
                       {d.nombreOriginal}

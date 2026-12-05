@@ -1,8 +1,26 @@
 import { esNumerico, formatearValor, type FilaInforme, type Informe } from "@/lib/informe";
 import { cn } from "@/lib/utils";
+import { rangoPagina, type FiltrosPagina, type RangoPagina } from "@/lib/paginacion";
+import { Paginador } from "@/components/ui/paginador";
+
+function seccionesVisibles(secciones: Informe["secciones"], rango: RangoPagina) {
+  let inicioSeccion = 0;
+  return secciones.map((s, indice) => {
+    const inicio = inicioSeccion;
+    inicioSeccion += s.filas.length;
+    return {
+      indice,
+      titulo: s.titulo,
+      filas: s.filas.slice(Math.max(0, rango.desde - inicio), Math.max(0, rango.hasta - inicio)),
+      subtotal: inicioSeccion <= rango.hasta ? s.subtotal : undefined,
+    };
+  }).filter((s) => s.filas.length > 0);
+}
 
 /** Muestra en pantalla cualquier informe (misma estructura que el PDF / Excel). */
-export function VistaInforme({ informe }: { informe: Informe }) {
+export function VistaInforme({ informe, ruta, filtros }: { informe: Informe; ruta: string; filtros: FiltrosPagina }) {
+  const rango = rangoPagina(informe.secciones.reduce((total, s) => total + s.filas.length, 0), filtros.pagina);
+  const secciones = seccionesVisibles(informe.secciones, rango);
   const celdas = (f: FilaInforme, clase?: string) =>
     informe.columnas.map((c) => (
       <td key={c.clave} className={cn(esNumerico(c.tipo) && "tabular text-right", "whitespace-nowrap", clase)}>
@@ -21,6 +39,7 @@ export function VistaInforme({ informe }: { informe: Informe }) {
           ))}
         </div>
       )}
+      <Paginador rango={rango} etiqueta="Páginas del informe" ruta={ruta} filtros={filtros} />
       <div className="tarjeta overflow-x-auto">
         <table className="tabla">
           <thead>
@@ -33,15 +52,15 @@ export function VistaInforme({ informe }: { informe: Informe }) {
             </tr>
           </thead>
           <tbody>
-            {informe.secciones.map((s, i) => (
-              <SeccionFilas key={i} titulo={s.titulo} n={informe.columnas.length}>
+            {secciones.map((s) => (
+              <SeccionFilas key={s.indice} titulo={s.titulo} n={informe.columnas.length}>
                 {s.filas.map((f, j) => (
                   <tr key={j}>{celdas(f)}</tr>
                 ))}
                 {s.subtotal && <tr className="bg-slate-50 font-semibold">{celdas(s.subtotal)}</tr>}
               </SeccionFilas>
             ))}
-            {informe.secciones.every((s) => s.filas.length === 0) && (
+            {rango.total === 0 && (
               <tr>
                 <td colSpan={informe.columnas.length} className="py-8 text-center text-slate-500">
                   Sin datos para este informe.

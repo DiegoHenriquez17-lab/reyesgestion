@@ -1,3 +1,5 @@
+import { Paginador } from "@/components/ui/paginador";
+import { cortarPagina } from "@/lib/paginacion";
 import Link from "next/link";
 import { requerirUsuario } from "@/server/auth/sesion";
 import { listarBuses } from "@/server/modulos/catalogos";
@@ -7,9 +9,10 @@ import { FormularioBus } from "./formulario";
 
 export const metadata = { title: "Buses" };
 
-export default async function PaginaBuses() {
+export default async function PaginaBuses({ searchParams }: { searchParams: Promise<{ pagina?: string }> }) {
   await requerirUsuario(["admin", "operador"]);
-  const lista = await listarBuses();
+  const [lista, sp] = await Promise.all([listarBuses(), searchParams]);
+  const { filas, rango } = cortarPagina(lista, sp.pagina);
   return (
     <>
       <EncabezadoPagina
@@ -20,8 +23,9 @@ export default async function PaginaBuses() {
       <Tarjeta titulo="Agregar bus" className="mb-6">
         <FormularioBus accion={accionGuardarBus.bind(null, null)} />
       </Tarjeta>
+      <Paginador rango={rango} etiqueta="Páginas de buses" ruta="/buses" filtros={sp} />
       <div className="space-y-3">
-        {lista.map(({ bus, totalAlumnos }) => (
+        {filas.map(({ bus, totalAlumnos }) => (
           <article key={bus.id} className="tarjeta flex flex-wrap items-center justify-between gap-4 p-4">
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">

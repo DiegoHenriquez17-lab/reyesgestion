@@ -1,3 +1,4 @@
+import { FilasPaginadas } from "@/components/ui/filas-paginadas";
 import Link from "next/link";
 import { EncabezadoPagina, Insignia, Tarjeta } from "@/components/ui/basicos";
 import { AreaTexto, BotonEnviar, Campo, Formulario, Selector } from "@/components/ui/formularios";
@@ -35,7 +36,7 @@ export default async function PaginaDevoluciones({ searchParams }: { searchParam
     </Tarjeta>}
     <Tarjeta titulo="Solicitudes registradas" acciones={alumnoId && <Link className="enlace text-sm" href="/devoluciones">Ver todas</Link>}>
       {!lista.length && <p className="text-sm text-slate-600">Sin devoluciones registradas.</p>}
-      <ul className="divide-y divide-slate-100">{lista.map(({ devolucion: d, persona }) => <li key={d.id} id={`devolucion-${d.id}`} className="scroll-mt-20 space-y-2 py-3 text-sm">
+      <FilasPaginadas etiqueta="Páginas de devoluciones" claseLista="divide-y divide-slate-100" anclas={lista.map(({ devolucion }) => `devolucion-${devolucion.id}`)} filas={lista.map(({ devolucion: d, persona }) => <li key={d.id} id={`devolucion-${d.id}`} className="scroll-mt-20 space-y-2 py-3 text-sm">
         <div className="flex flex-wrap items-center gap-3"><strong>#{d.id} · {persona ? nombreCompleto(persona) : "Sin alumno"} · {formatearPesos(d.monto)}</strong>
           <Insignia color={d.estado === "pendiente" ? "amarillo" : d.estado === "realizada" ? "verde" : "gris"}>{d.estado === "pendiente" ? "Pendiente" : d.estado === "realizada" ? "Realizada" : "Anulada"}</Insignia>
           <span>{formatearFecha(d.fechaSolicitud)}</span>{d.pagoId && <Link href={`/pagos/${d.pagoId}`} className="enlace">Pago #{d.pagoId}</Link>}
@@ -51,7 +52,7 @@ export default async function PaginaDevoluciones({ searchParams }: { searchParam
             <BotonEnviar variante="secundario">Guardar resolución</BotonEnviar>
           </Formulario>
         </details>}
-      </li>)}</ul>
+      </li>)} />
     </Tarjeta>
   </div>;
 }

@@ -4,6 +4,7 @@ import { db, type DbOTx } from "@/server/db";
 import { alumnos, mensualidades, pagoAplicaciones, pagos, personas } from "@/server/db/schema";
 import { auditar, bloquearCobranza, exigirMotivoSiCerrado, type Contexto } from "@/server/auditoria";
 import { esFechaIso, fechaVencimiento, finDeMes, inicioDeMes } from "@/lib/fechas";
+import { rangoPagina, REGISTROS_POR_PAGINA } from "@/lib/paginacion";
 import { MONTO_RESERVA } from "@/lib/reservas";
 import { leerConfig } from "@/server/configuracion";
 import { ErrorNegocio } from "@/server/errores";
@@ -392,7 +393,7 @@ export type FiltrosPagos = {
   reserva?: string;
 };
 
-export async function listarPagos(f: FiltrosPagos = {}, limite = 300) {
+function condicionPagos(f: FiltrosPagos) {
   const c: (SQL | undefined)[] = [];
   if (!f.incluirAnulados) c.push(isNull(pagos.anuladoEn));
   if (f.verificacion) c.push(eq(pagos.estadoVerificacion, f.verificacion));
@@ -411,12 +412,32 @@ export async function listarPagos(f: FiltrosPagos = {}, limite = 300) {
       ),
     );
   }
+  return and(...c);
+}
+
+function consultarPagos(where: SQL | undefined, limite: number, offset = 0) {
   return db.query.pagos.findMany({
-    where: and(...c),
+    where,
     with: { alumno: { with: { persona: true } }, pagador: true },
     orderBy: [desc(pagos.fechaPago), desc(pagos.id)],
     limit: limite,
+    offset,
   });
+}
+
+export function listarPagos(f: FiltrosPagos = {}, limite = 300) {
+  return consultarPagos(condicionPagos(f), limite);
+}
+
+export async function paginaDePagos(f: FiltrosPagos, pagina?: string) {
+  const condicion = condicionPagos(f);
+  const [totales] = await db.select({
+    cantidad: sql<number>`count(*)::int`,
+    monto: sql<number>`coalesce(sum(${pagos.monto}), 0)::bigint`.mapWith(Number),
+  }).from(pagos).where(condicion);
+  const rango = rangoPagina(totales.cantidad, pagina);
+  const filas = await consultarPagos(condicion, REGISTROS_POR_PAGINA, rango.desde);
+  return { filas, rango, monto: totales.monto };
 }
 
 export async function obtenerPago(id: number) {

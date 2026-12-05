@@ -11,7 +11,7 @@ export default async function PaginaInforme({
   searchParams,
 }: {
   params: Promise<{ codigo: string }>;
-  searchParams: Promise<{ periodo?: string; anio?: string; cierre?: string }>;
+  searchParams: Promise<{ periodo?: string; anio?: string; cierre?: string; pagina?: string }>;
 }) {
   await requerirUsuario();
   const { codigo } = await params;
@@ -58,7 +58,7 @@ export default async function PaginaInforme({
           </>
         }
       />
-      <VistaInforme informe={informe} />
+      <VistaInforme informe={informe} ruta={`/informes/${codigo}`} filtros={sp} />
     </>
   );
 }

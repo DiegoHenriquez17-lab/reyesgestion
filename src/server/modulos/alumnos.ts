@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { db, type DbOTx } from "@/server/db";
 import {
   alumnoResponsables,
@@ -280,7 +280,7 @@ export async function listarAlumnos(f: FiltrosAlumnos = {}) {
     .leftJoin(buses, eq(buses.id, alumnos.busId))
     .leftJoin(servicios, eq(servicios.id, alumnos.servicioId))
     .where(and(...condiciones))
-    .orderBy(asc(personas.apellidos), asc(personas.nombres));
+    .orderBy(asc(personas.apellidos), asc(personas.nombres), asc(alumnos.id));
   return f.soloConDeuda ? filas.filter((a) => a.deuda > 0) : filas;
 }
 
@@ -371,8 +371,7 @@ export async function obtenerFichaAlumno(id: number) {
           : undefined,
       ),
     )
-    .orderBy(sql`${auditoria.fecha} desc`)
-    .limit(100);
+    .orderBy(desc(auditoria.fecha), desc(auditoria.id));
 
   const hoyStr = hoy();
   const vencidas = listaMensualidades.filter(

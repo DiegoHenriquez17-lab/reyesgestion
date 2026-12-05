@@ -1,6 +1,7 @@
+import { Paginador } from "@/components/ui/paginador";
 import Link from "next/link";
 import { requerirUsuario } from "@/server/auth/sesion";
-import { listarPagos, type FiltrosPagos } from "@/server/modulos/pagos";
+import { paginaDePagos, type FiltrosPagos } from "@/server/modulos/pagos";
 import { BotonEnlace, EncabezadoPagina, EstadoVacio, Pesos } from "@/components/ui/basicos";
 import { EstadoPagoInsignia } from "@/components/ui/estados";
 import { MEDIO_PAGO_ETIQUETA, ORIGEN_PAGO_ETIQUETA, type EstadoConciliacion, type EstadoVerificacion } from "@/lib/constantes";
@@ -18,7 +19,7 @@ const PESTANAS = [
   { clave: "reservas", texto: "Reservas", params: { reserva: "todas" } },
 ] as const;
 
-type Sp = { verificacion?: string; conciliacion?: string; q?: string; desde?: string; hasta?: string; reserva?: string };
+type Sp = { pagina?: string; verificacion?: string; conciliacion?: string; q?: string; desde?: string; hasta?: string; reserva?: string };
 
 export default async function PaginaPagos({ searchParams }: { searchParams: Promise<Sp> }) {
   await requerirUsuario();
@@ -31,16 +32,15 @@ export default async function PaginaPagos({ searchParams }: { searchParams: Prom
     hasta: sp.hasta,
     reserva: sp.reserva === "todas" || esFechaIso(sp.reserva) ? sp.reserva : undefined,
   };
-  const lista = await listarPagos(filtros);
+  const { filas: lista, rango, monto: total } = await paginaDePagos(filtros, sp.pagina);
   const activa =
     filtros.reserva ? "reservas" : sp.verificacion === "por_verificar" ? "verificar" : sp.conciliacion === "no_conciliado" ? "conciliar" : sp.conciliacion === "conciliado" ? "conciliados" : "todos";
-  const total = lista.reduce((s, p) => s + p.monto, 0);
 
   return (
     <>
       <EncabezadoPagina
         titulo="Pagos"
-        descripcion={`${lista.length} pago(s) · ${total.toLocaleString("es-CL", { style: "currency", currency: "CLP" })}`}
+        descripcion={`${rango.total} pago(s) · ${total.toLocaleString("es-CL", { style: "currency", currency: "CLP" })}`}
         acciones={
           <>
             <BotonEnlace href="/devoluciones" variante="secundario">Devoluciones</BotonEnlace>
@@ -86,6 +86,7 @@ export default async function PaginaPagos({ searchParams }: { searchParams: Prom
         </div>
       </form>
 
+      <Paginador rango={rango} etiqueta="Páginas de pagos" ruta="/pagos" filtros={sp} />
       {lista.length === 0 ? (
         <EstadoVacio titulo="No hay pagos con estos filtros" accion={<BotonEnlace href="/pagos/nuevo">Registrar pago</BotonEnlace>} />
       ) : (

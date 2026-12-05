@@ -1,3 +1,5 @@
+import { Paginador } from "@/components/ui/paginador";
+import { rangoPagina, REGISTROS_POR_PAGINA } from "@/lib/paginacion";
 import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import { requerirUsuario } from "@/server/auth/sesion";
 import { db } from "@/server/db";
@@ -8,7 +10,7 @@ import { formatearFechaHora } from "@/lib/formato";
 
 export const metadata = { title: "Auditoría" };
 
-type Sp = { q?: string; entidad?: string; usuario?: string; desde?: string; hasta?: string; cerrado?: string };
+type Sp = { pagina?: string; q?: string; entidad?: string; usuario?: string; desde?: string; hasta?: string; cerrado?: string };
 
 export default async function PaginaAuditoria({ searchParams }: { searchParams: Promise<Sp> }) {
   await requerirUsuario(["admin", "operador"]);
@@ -20,17 +22,20 @@ export default async function PaginaAuditoria({ searchParams }: { searchParams: 
   if (sp.hasta) c.push(sql`${auditoria.fecha} < (${sp.hasta}::date + 1)`);
   if (sp.cerrado) c.push(eq(auditoria.periodoCerrado, true));
   if (sp.q) c.push(sql`(${auditoria.resumen} ilike ${"%" + sp.q + "%"} or ${auditoria.motivo} ilike ${"%" + sp.q + "%"})`);
-  const [filas, listaUsuarios, entidades] = await Promise.all([
-    db
-      .select({ a: auditoria, usuario: usuarios.nombre })
-      .from(auditoria)
-      .leftJoin(usuarios, eq(usuarios.id, auditoria.usuarioId))
-      .where(c.length ? and(...c) : undefined)
-      .orderBy(desc(auditoria.fecha))
-      .limit(300),
+  const condicion = and(...c);
+  const [total, listaUsuarios, entidades] = await Promise.all([
+    db.$count(auditoria, condicion),
     db.select({ id: usuarios.id, nombre: usuarios.nombre }).from(usuarios),
     db.selectDistinct({ entidad: auditoria.entidad }).from(auditoria),
   ]);
+  const rango = rangoPagina(total, sp.pagina);
+  const filas = await db
+      .select({ a: auditoria, usuario: usuarios.nombre })
+      .from(auditoria)
+      .leftJoin(usuarios, eq(usuarios.id, auditoria.usuarioId))
+      .where(condicion)
+      .orderBy(desc(auditoria.fecha), desc(auditoria.id))
+      .limit(REGISTROS_POR_PAGINA).offset(rango.desde);
 
   return (
     <>
@@ -62,6 +67,7 @@ export default async function PaginaAuditoria({ searchParams }: { searchParams: 
           <input type="checkbox" name="cerrado" value="1" defaultChecked={!!sp.cerrado} /> Solo cambios en meses cerrados
         </label>
       </form>
+      <Paginador rango={rango} etiqueta="Páginas de auditoría" ruta="/auditoria" filtros={sp} />
       <div className="tarjeta overflow-x-auto">
         <table className="tabla">
           <thead>

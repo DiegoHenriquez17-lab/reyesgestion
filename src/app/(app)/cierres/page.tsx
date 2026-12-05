@@ -1,3 +1,5 @@
+import { Paginador } from "@/components/ui/paginador";
+import { cortarPagina } from "@/lib/paginacion";
 import Link from "next/link";
 import { requerirUsuario } from "@/server/auth/sesion";
 import { listarCierres } from "@/server/modulos/cierres";
@@ -12,10 +14,11 @@ export const metadata = { title: "Cierre de mes" };
 
 type Resumen = { esperado?: number; recaudado?: number; pendiente?: number; porVerificar?: number; porcentaje?: number };
 
-export default async function PaginaCierres() {
+export default async function PaginaCierres({ searchParams }: { searchParams: Promise<{ pagina?: string }> }) {
   const usuario = await requerirUsuario();
-  const lista = await listarCierres();
+  const [lista, sp] = await Promise.all([listarCierres(), searchParams]);
   const anterior = sumarMeses(`${hoy().slice(0, 7)}-01`, -1);
+  const { filas, rango } = cortarPagina(lista, sp.pagina);
   return (
     <>
       <EncabezadoPagina
@@ -36,6 +39,7 @@ export default async function PaginaCierres() {
           </AccionConMotivo>
         </Tarjeta>
       )}
+      <Paginador rango={rango} etiqueta="Páginas de cierres" ruta="/cierres" filtros={sp} />
       <div className="tarjeta overflow-x-auto">
         <table className="tabla">
           <thead>
@@ -58,7 +62,7 @@ export default async function PaginaCierres() {
                 </td>
               </tr>
             )}
-            {lista.map(({ cierre: c, cerradoPorNombre }) => {
+            {filas.map(({ cierre: c, cerradoPorNombre }) => {
               const r = c.resumen as Resumen;
               return (
                 <tr key={c.id}>

@@ -1,3 +1,5 @@
+import { Paginador } from "@/components/ui/paginador";
+import { cortarPagina } from "@/lib/paginacion";
 import { asc } from "drizzle-orm";
 import { requerirUsuario } from "@/server/auth/sesion";
 import { db } from "@/server/db";
@@ -9,9 +11,11 @@ import { FormularioRegla } from "./formulario";
 
 export const metadata = { title: "Reglas de alerta" };
 
-export default async function PaginaReglas() {
+export default async function PaginaReglas({ searchParams }: { searchParams: Promise<{ pagina?: string }> }) {
   await requerirUsuario(["admin"]);
   const reglas = await db.select().from(reglasAlerta).orderBy(asc(reglasAlerta.modulo), asc(reglasAlerta.nombre));
+  const sp = await searchParams;
+  const { filas, rango } = cortarPagina(reglas, sp.pagina);
   return (
     <>
       <EncabezadoPagina
@@ -19,8 +23,9 @@ export default async function PaginaReglas() {
         volver={{ href: "/configuracion", texto: "Configuración" }}
         descripcion="Define cuántos días antes (o después) avisar y con qué color. Ej: 30 días antes → amarilla · 7 días antes → naranja · vencido → roja."
       />
+      <Paginador rango={rango} etiqueta="Páginas de reglas" ruta="/configuracion/alertas" filtros={sp} />
       <div className="space-y-3">
-        {reglas.map((r) => (
+        {filas.map((r) => (
           <details key={r.codigo} className="tarjeta p-4">
             <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2">
               <Insignia>{MODULO_ETIQUETA[r.modulo]}</Insignia>

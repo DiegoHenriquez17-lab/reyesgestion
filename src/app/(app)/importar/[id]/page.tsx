@@ -1,3 +1,5 @@
+import { Paginador } from "@/components/ui/paginador";
+import { cortarPagina } from "@/lib/paginacion";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requerirUsuario } from "@/server/auth/sesion";
@@ -25,12 +27,13 @@ const COLOR_ACCION: Record<AccionFila, "verde" | "azul" | "gris" | "amarillo" | 
   error: "rojo",
 };
 
-export default async function PaginaImportacion({ params }: { params: Promise<{ id: string }> }) {
+export default async function PaginaImportacion({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ pagina?: string }> }) {
   await requerirUsuario(["admin", "operador"]);
   const { id } = await params;
-  const datos = await obtenerImportacion(Number(id));
+  const [datos, sp] = await Promise.all([obtenerImportacion(Number(id)), searchParams]);
   if (!datos) notFound();
   const { importacion: imp, filas, documento } = datos;
+  const { filas: visibles, rango } = cortarPagina(filas, sp.pagina);
   const necesitaMapeo = imp.estado === "en_revision" && imp.resumen == null && imp.mapeo != null;
   const pendientes = filas.filter((f) => f.estado === "pendiente");
   const sinDecision = pendientes.filter((f) => !f.decision).length;
@@ -159,8 +162,9 @@ export default async function PaginaImportacion({ params }: { params: Promise<{ 
               )}
             </Tarjeta>
 
+            <Paginador rango={rango} etiqueta="Páginas de filas importadas" ruta={`/importar/${imp.id}`} filtros={sp} />
             <div className="space-y-3">
-              {filas.map((f) => (
+              {visibles.map((f) => (
                 <FilaRevision key={f.id} fila={f} valores={datosParaRevision(f.datosOriginales, imp.mapeo).datos}
                   destino={imp.destino} importacionId={imp.id} editable={imp.estado === "en_revision" && f.estado === "pendiente"} />
               ))}

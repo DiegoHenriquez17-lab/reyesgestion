@@ -1,3 +1,4 @@
+import { Paginador } from "@/components/ui/paginador";
 import Link from "next/link";
 import { requerirUsuario } from "@/server/auth/sesion";
 import { listarImportaciones } from "@/server/importacion";
@@ -10,9 +11,10 @@ import { FormularioSubida } from "./subida";
 
 export const metadata = { title: "Importar datos" };
 
-export default async function PaginaImportar({ searchParams }: { searchParams: Promise<{ destino?: string; modo?: string }> }) {
+export default async function PaginaImportar({ searchParams }: { searchParams: Promise<{ destino?: string; modo?: string; pagina?: string }> }) {
   await requerirUsuario(["admin", "operador"]);
-  const [sp, lista] = await Promise.all([searchParams, listarImportaciones()]);
+  const sp = await searchParams;
+  const { filas: lista, rango } = await listarImportaciones(sp.pagina);
   const destino = DESTINOS_IMPORTACION.find((d) => d === sp.destino) ?? "alumnos";
   const proveedores = proveedoresConfigurados().map((proveedor) => PROVEEDOR_IA_ETIQUETA[proveedor]);
 
@@ -35,7 +37,8 @@ export default async function PaginaImportar({ searchParams }: { searchParams: P
           {proveedores.length > 0 && <p className="mb-3 text-sm text-slate-600">IA configurada con {proveedores.join(" y ")}. {proveedores.length === 2 ? "Cambio automático disponible." : "Configura el segundo proveedor para activar el cambio automático."}</p>}
           <FormularioSubida destinoInicial={destino} modoFoto={sp.modo === "foto"} iaDisponible={proveedores.length > 0} />
         </div>
-        <Tarjeta titulo="Importaciones recientes" className="lg:col-span-2">
+        <Tarjeta titulo="Historial de importaciones" className="lg:col-span-2">
+          <Paginador rango={rango} etiqueta="Páginas de importaciones" ruta="/importar" filtros={sp} />
           {lista.length === 0 ? (
             <p className="text-sm text-slate-500">Aún no hay importaciones.</p>
           ) : (

@@ -1,3 +1,5 @@
+import { Paginador } from "@/components/ui/paginador";
+import { cortarPagina } from "@/lib/paginacion";
 import Link from "next/link";
 import { requerirUsuario } from "@/server/auth/sesion";
 import { alumnosSinMensualidad, listarMensualidadesPeriodo } from "@/server/modulos/mensualidades";
@@ -14,13 +16,14 @@ import { GenerarMensualidades } from "./generar";
 
 export const metadata = { title: "Mensualidades" };
 
-export default async function PaginaMensualidades({ searchParams }: { searchParams: Promise<{ periodo?: string; estado?: string }> }) {
+export default async function PaginaMensualidades({ searchParams }: { searchParams: Promise<{ periodo?: string; estado?: string; pagina?: string }> }) {
   const usuario = await requerirUsuario();
   const sp = await searchParams;
   const hoyStr = hoy();
   const periodo = aPeriodo(sp.periodo) ?? `${hoyStr.slice(0, 7)}-01`;
   const [lista, faltantes, cerrados] = await Promise.all([listarMensualidadesPeriodo(periodo), alumnosSinMensualidad(periodo), periodosCerrados(db, [periodo])]);
   const filtradas = sp.estado ? lista.filter((m) => m.estado === sp.estado) : lista;
+  const { filas: visibles, rango } = cortarPagina(filtradas, sp.pagina);
   const total = lista.reduce((s, m) => s + m.monto, 0);
   const pagado = lista.reduce((s, m) => s + m.montoPagado, 0);
   const puedeEditar = usuario.rol !== "consulta";
@@ -87,6 +90,7 @@ export default async function PaginaMensualidades({ searchParams }: { searchPara
         ))}
       </div>
 
+      <Paginador rango={rango} etiqueta="Páginas de mensualidades" ruta="/mensualidades" filtros={sp} />
       {filtradas.length === 0 ? (
         <EstadoVacio
           titulo="Sin mensualidades para mostrar"
@@ -107,7 +111,7 @@ export default async function PaginaMensualidades({ searchParams }: { searchPara
               </tr>
             </thead>
             <tbody>
-              {filtradas.map((m) => (
+              {visibles.map((m) => (
                 <tr key={m.id}>
                   <td>
                     <Link href={`/alumnos/${m.alumnoId}`} className="enlace">

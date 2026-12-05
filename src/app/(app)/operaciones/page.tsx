@@ -1,3 +1,4 @@
+import { FilasPaginadas } from "@/components/ui/filas-paginadas";
 import Link from "next/link";
 import { asc, isNull } from "drizzle-orm";
 import { BotonAccion } from "@/components/ui/acciones";
@@ -114,7 +115,7 @@ export default async function PaginaOperaciones() {
     <section id="cotizaciones" className="scroll-mt-20"><Tarjeta titulo="Cotizaciones">
       {puedeCrear && <Edicion titulo="Nueva cotización"><FormularioCotizacion opciones={opciones} hoyLocal={hoyLocal} /></Edicion>}
       {!cs.length && <p className="py-2 text-sm text-slate-600">Sin cotizaciones.</p>}
-      <ul className="divide-y divide-slate-100">{cs.map(({ cotizacion: c, cliente, servicio, viajeId }) => <li key={c.id} id={`cotizacion-${c.id}`} className="scroll-mt-20 space-y-2 py-3 text-sm">
+      <FilasPaginadas etiqueta="Páginas de cotizaciones" claseLista="divide-y divide-slate-100" anclas={cs.map(({ cotizacion }) => `cotizacion-${cotizacion.id}`)} filas={cs.map(({ cotizacion: c, cliente, servicio, viajeId }) => <li key={c.id} id={`cotizacion-${c.id}`} className="scroll-mt-20 space-y-2 py-3 text-sm">
         <div className="flex flex-wrap items-center gap-2"><strong>#{c.id} · {servicio}</strong><span>{nombreCompleto(cliente)} · {formatearFecha(c.fechaServicio)} · {formatearPesos(c.monto)}</span><Insignia>{ESTADO_OPERACION_ETIQUETA[c.estado]}</Insignia></div>
         <p className="whitespace-pre-wrap">{c.detalle}</p>
         <div className="flex flex-wrap items-center gap-3"><a href={`/api/operaciones/cotizacion/${c.id}`} className="enlace">Descargar PDF</a>
@@ -122,29 +123,29 @@ export default async function PaginaOperaciones() {
           {!viajeId && editable && c.estado === "aceptada" && <BotonAccion accion={accionProgramarCotizacion.bind(null, c.id)} variante="secundario">Programar viaje</BotonAccion>}
         </div>
         {editable && <Edicion titulo="Editar cotización"><FormularioCotizacion opciones={opciones} cotizacion={c} hoyLocal={hoyLocal} /></Edicion>}
-      </li>)}</ul>
+      </li>)} />
     </Tarjeta></section>
     <section id="viajes" className="scroll-mt-20"><Tarjeta titulo="Viajes">
       {puedeCrear && <Edicion titulo="Nuevo viaje"><FormularioViaje opciones={opciones} /></Edicion>}
       {!vs.length && <p className="py-2 text-sm text-slate-600">Sin viajes.</p>}
-      <ul className="divide-y divide-slate-100">{vs.map(({ viaje: v, cliente, servicio, bus }) => <li key={v.id} id={`viaje-${v.id}`} className="scroll-mt-20 space-y-2 py-3 text-sm">
+      <FilasPaginadas etiqueta="Páginas de viajes" claseLista="divide-y divide-slate-100" anclas={vs.map(({ viaje }) => `viaje-${viaje.id}`)} filas={vs.map(({ viaje: v, cliente, servicio, bus }) => <li key={v.id} id={`viaje-${v.id}`} className="scroll-mt-20 space-y-2 py-3 text-sm">
         <div className="flex flex-wrap items-center gap-2"><strong>{formatearFecha(v.fecha)} · {servicio}</strong><span>{nombreCompleto(cliente)} · {formatearPesos(v.monto)}</span><Insignia>{ESTADO_OPERACION_ETIQUETA[v.estado]}</Insignia></div>
         <p>{bus ? `Bus ${bus}` : "Bus por asignar"} · {opciones.conductores.find((c) => c.valor === v.conductorId)?.texto ?? "Conductor por asignar"} · {v.documentacionLista ? "Documentación lista" : "Documentación pendiente"}</p>
         <p className="whitespace-pre-wrap">{v.detalle}</p>
         {editable && <Edicion titulo="Editar viaje"><FormularioViaje opciones={opciones} viaje={v} /></Edicion>}
-      </li>)}</ul>
+      </li>)} />
     </Tarjeta></section>
     <section id="contratos" className="scroll-mt-20"><Tarjeta titulo="Contratos">
       {puedeCrear && <Edicion titulo="Nuevo contrato"><FormularioContrato opciones={opciones} /></Edicion>}
       {!contratos.length && <p className="py-2 text-sm text-slate-600">Sin contratos.</p>}
-      <ul className="divide-y divide-slate-100">{contratos.map(({ contrato: c, cliente, servicio }) => <li key={c.id} id={`contrato-${c.id}`} className="scroll-mt-20 space-y-2 py-3 text-sm">
+      <FilasPaginadas etiqueta="Páginas de contratos" claseLista="divide-y divide-slate-100" anclas={contratos.map(({ contrato }) => `contrato-${contrato.id}`)} filas={contratos.map(({ contrato: c, cliente, servicio }) => <li key={c.id} id={`contrato-${c.id}`} className="scroll-mt-20 space-y-2 py-3 text-sm">
         <div className="flex flex-wrap items-center gap-2"><strong>{c.titulo}</strong><span>{nombreCompleto(cliente)} · {servicio} · {formatearPesos(c.monto)}</span><Insignia color={!c.activo ? "gris" : c.fechaVencimiento < hoyLocal ? "rojo" : "verde"}>{!c.activo ? "Inactivo" : c.fechaVencimiento < hoyLocal ? "Vencido" : "Activo"}</Insignia></div>
         <p>{formatearFecha(c.fechaInicio)} al {formatearFecha(c.fechaVencimiento)}</p>
         <div className="flex flex-wrap gap-3"><a href={`/api/operaciones/contrato/${c.id}`} className="enlace">Descargar borrador PDF</a>
           {c.documentoId && <a href={`/api/documentos/${c.documentoId}`} target="_blank" className="enlace">Abrir adjunto</a>}
         </div>
         {editable && <Edicion titulo="Editar contrato"><FormularioContrato opciones={opciones} contrato={c} /></Edicion>}
-      </li>)}</ul>
+      </li>)} />
     </Tarjeta></section>
   </div>;
 }

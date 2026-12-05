@@ -1,5 +1,6 @@
 import "server-only";
 import { and, asc, desc, eq, isNull } from "drizzle-orm";
+import { rangoPagina, REGISTROS_POR_PAGINA } from "@/lib/paginacion";
 import { db } from "@/server/db";
 import { alumnos, importacionFilas, importaciones, personas, usuarios } from "@/server/db/schema";
 import { auditar, type Contexto } from "@/server/auditoria";
@@ -495,13 +496,12 @@ export async function obtenerImportacion(id: number) {
   return { importacion: imp, filas, documento };
 }
 
-export async function listarImportaciones() {
-  return db
-    .select({ imp: importaciones, usuario: usuarios.nombre })
-    .from(importaciones)
-    .leftJoin(usuarios, eq(usuarios.id, importaciones.creadoPor))
-    .orderBy(desc(importaciones.creadoEn))
-    .limit(50);
+export async function listarImportaciones(pagina?: string) {
+  const rango = rangoPagina(await db.$count(importaciones), pagina);
+  const filas = await db.select({ imp: importaciones, usuario: usuarios.nombre })
+    .from(importaciones).leftJoin(usuarios, eq(usuarios.id, importaciones.creadoPor))
+    .orderBy(desc(importaciones.creadoEn), desc(importaciones.id)).limit(REGISTROS_POR_PAGINA).offset(rango.desde);
+  return { filas, rango };
 }
 
 export async function archivoDeImportacion(id: number) {

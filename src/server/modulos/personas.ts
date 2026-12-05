@@ -1,4 +1,5 @@
 import "server-only";
+import { rangoPagina, REGISTROS_POR_PAGINA } from "@/lib/paginacion";
 import { and, desc, eq, isNull, ne, or, sql } from "drizzle-orm";
 import { db, type DbOTx } from "@/server/db";
 import { alumnoResponsables, alumnos, conductores, contratos, cotizaciones, devoluciones, pagos, personaAlias, personas, viajes } from "@/server/db/schema";
@@ -228,26 +229,22 @@ export async function relacionesDePersona(personaId: number) {
   const alias = await db.select().from(personaAlias).where(eq(personaAlias.personaId, personaId));
   const [[conductor], clienteCotizaciones, clienteViajes, clienteContratos] = await Promise.all([
     db.select().from(conductores).where(eq(conductores.personaId, personaId)),
-    db.select().from(cotizaciones).where(eq(cotizaciones.clienteId, personaId)).orderBy(desc(cotizaciones.fechaSolicitud)).limit(30),
-    db.select().from(viajes).where(eq(viajes.clienteId, personaId)).orderBy(desc(viajes.fecha)).limit(30),
-    db.select().from(contratos).where(eq(contratos.clienteId, personaId)).orderBy(desc(contratos.fechaVencimiento)).limit(30),
+    db.select().from(cotizaciones).where(eq(cotizaciones.clienteId, personaId)).orderBy(desc(cotizaciones.fechaSolicitud), desc(cotizaciones.id)),
+    db.select().from(viajes).where(eq(viajes.clienteId, personaId)).orderBy(desc(viajes.fecha), desc(viajes.id)),
+    db.select().from(contratos).where(eq(contratos.clienteId, personaId)).orderBy(desc(contratos.fechaVencimiento), desc(contratos.id)),
   ]);
   return { comoAlumno, comoResponsable, pagosRealizados, alias, conductor, clienteCotizaciones, clienteViajes, clienteContratos };
 }
 
-export async function listarPersonas(q: string | undefined, limite = 100) {
+export async function listarPersonas(q: string | undefined, pagina?: string) {
   const filtro = q ? normalizarTexto(q) : "";
-  return db
-    .select()
-    .from(personas)
-    .where(
-      and(
-        isNull(personas.eliminadoEn),
-        filtro
-          ? or(sql`${personas.textoBusqueda} like ${"%" + filtro + "%"}`, sql`${filtro} <% ${personas.textoBusqueda}`)
-          : undefined,
-      ),
-    )
-    .orderBy(personas.apellidos, personas.nombres)
-    .limit(limite);
+  const condicion = and(
+    isNull(personas.eliminadoEn),
+    filtro ? or(sql`${personas.textoBusqueda} like ${"%" + filtro + "%"}`, sql`${filtro} <% ${personas.textoBusqueda}`) : undefined,
+  );
+  const rango = rangoPagina(await db.$count(personas, condicion), pagina);
+  const filas = await db.select().from(personas).where(condicion)
+    .orderBy(personas.apellidos, personas.nombres, personas.id)
+    .limit(REGISTROS_POR_PAGINA).offset(rango.desde);
+  return { filas, rango };
 }
