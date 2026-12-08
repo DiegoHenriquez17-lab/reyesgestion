@@ -53,6 +53,7 @@ export const esNumerico = (tipo?: TipoDato) => tipo === "pesos" || tipo === "num
 
 /** Catálogo de informes disponibles (lo usa la pantalla de Informes). */
 export const CATALOGO_INFORMES = [
+  { codigo: "reservas", nombre: "Reservas de marzo", descripcion: "Abonos confirmados y reservas pendientes mencionadas en las observaciones.", parametro: "anio" },
   { codigo: "recaudacion", nombre: "Recaudación mensual", descripcion: "Esperado, recaudado, pendiente y detalle por alumno con subtotales por bus.", parametro: "periodo" },
   { codigo: "morosidad", nombre: "Deudas y morosidad", descripcion: "Alumnos con mensualidades vencidas, meses adeudados y contacto del apoderado.", parametro: null },
   { codigo: "por_verificar", nombre: "Pagos por verificar", descripcion: "Comprobantes informados que falta confirmar en el banco.", parametro: null },

@@ -51,6 +51,14 @@ export default async function FichaBus({ params, searchParams }: { params: Promi
           <div className="mt-3"><FormularioBus accion={accionGuardarBus.bind(null, busId)} bus={bus} /></div>
         </details>
       </Tarjeta>
+      <Tarjeta titulo="Lista de asistencia">
+        <form action={`/api/buses/${busId}/asistencia`} target="_blank" className="flex flex-wrap items-end gap-3">
+          <Campo etiqueta="Mes de asistencia" nombre="mes" type="month" defaultValue={fecha.slice(0, 7)} required />
+          <button className="campo w-auto font-semibold" name="formato" value="pdf">Abrir PDF para imprimir</button>
+          <button className="campo w-auto font-semibold" name="formato" value="xlsx">Descargar Excel</button>
+        </form>
+        <p className="mt-2 text-sm text-slate-600">Incluye la nómina asignada al bus y casillas de lunes a viernes.</p>
+      </Tarjeta>
 
       <section id="documentos" className="grid scroll-mt-20 items-start gap-5 lg:grid-cols-5">
         <Tarjeta titulo="Documentos del bus" className="lg:col-span-3">

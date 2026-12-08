@@ -43,8 +43,8 @@ const COLOR: Record<AccionFila, "verde" | "azul" | "gris" | "amarillo" | "naranj
   error: "rojo",
 };
 
-function opcionesPara(accion: AccionFila, destino: DestinoImportacion, hayExistente = false): DecisionFila[] {
-  if (destino === "pagos") return accion === "error" ? ["omitir"] : ["crear", "omitir"];
+function opcionesPara(accion: AccionFila, destino: DestinoImportacion, hayExistente = false, cruceBancario = false): DecisionFila[] {
+  if (destino === "pagos") return cruceBancario ? ["verificar", "omitir"] : accion === "error" ? ["omitir"] : ["crear", "omitir"];
   switch (accion) {
     case "crear":
       return ["crear", "omitir"];
@@ -90,7 +90,7 @@ export function FilaRevision({ fila, valores, destino, importacionId, editable }
         {editable && (
           <select value={fila.decision ?? ""} onChange={(e) => decidir(e.target.value)} disabled={guardando} className={cn("campo w-auto", !fila.decision && "border-amber-400 bg-amber-50")}>
             <option value="">— Decide —</option>
-            {opcionesPara(fila.accionPropuesta, destino, fila.registroExistenteId != null).map((o) => (
+            {opcionesPara(fila.accionPropuesta, destino, fila.registroExistenteId != null, !!d.puedeVerificarExistente).map((o) => (
               <option key={o} value={o}>
                 {DECISION_FILA_ETIQUETA[o]}
               </option>
@@ -115,7 +115,7 @@ export function FilaRevision({ fila, valores, destino, importacionId, editable }
               </p>
             ) : (
               <p>
-                Pago #{String(fila.registroExistente.id)} — {formatearPesos(Number(fila.registroExistente.monto))} — {formatearFecha(String(fila.registroExistente.fecha))}
+                <a href={`/pagos/${Number(fila.registroExistente.id)}`} className="enlace">Pago #{String(fila.registroExistente.id)}</a> — {formatearPesos(Number(fila.registroExistente.monto))} — {formatearFecha(String(fila.registroExistente.fecha))}
                 {fila.registroExistente.nombre ? ` — ${fila.registroExistente.nombre}` : ""}
               </p>
             )}

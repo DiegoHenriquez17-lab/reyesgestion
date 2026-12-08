@@ -12,7 +12,10 @@ import { EstadoPagoInsignia } from "@/components/ui/estados";
 import { MEDIO_PAGO_ETIQUETA, ORIGEN_PAGO_ETIQUETA } from "@/lib/constantes";
 import { formatearFecha, formatearFechaHora, formatearPeriodo, formatearPesos, nombreCompleto } from "@/lib/formato";
 import { formatearRut } from "@/lib/rut";
-import { accionAnularPago, accionConciliar, accionMensualidadesDeAlumno, accionQuitarAplicacion, accionVerificar } from "../acciones";
+import { MONTO_RESERVA, periodoDeReserva } from "@/lib/reservas";
+import { hoy } from "@/server/fechas";
+import { BotonEnviar, Campo, Formulario, Selector } from "@/components/ui/formularios";
+import { accionAdjuntarComprobante, accionAnularPago, accionConciliar, accionMensualidadesDeAlumno, accionQuitarAplicacion, accionReservaDesdePago, accionVerificar } from "../acciones";
 import { ConciliacionManual, TarjetaSugerencia } from "./conciliacion";
 
 export default async function DetallePago({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ registrado?: string; pagina?: string }> }) {
@@ -30,6 +33,7 @@ export default async function DetallePago({ params, searchParams }: { params: Pr
     ? await Promise.all([sugerirConciliacion(pago), umbralSugerencia(), listarAlumnos({ estado: "todos" })])
     : [[], 0, []];
   const esImagen = pago.documento?.mime.startsWith("image/");
+  const puedeReservar = puedeEditar && conciliable && pago.monto === MONTO_RESERVA && pago.montoAplicado === 0 && pago.estadoVerificacion === "verificado";
 
   return (
     <>
@@ -147,6 +151,15 @@ export default async function DetallePago({ params, searchParams }: { params: Pr
         </div>
 
         <div className="space-y-6">
+          {puedeReservar && <Tarjeta titulo="Asignar como reserva">
+            <Formulario accion={accionReservaDesdePago.bind(null, pago.id)}>
+              <p className="text-sm text-slate-600">Aplica este abono a {formatearPeriodo(periodoDeReserva(hoy()))}.</p>
+              {pago.alumno ? <p className="text-sm font-semibold">{nombreCompleto(pago.alumno.persona)}</p> :
+                <Selector etiqueta="Alumno" nombre="alumnoId" vacio="Selecciona el alumno" required
+                  opciones={alumnos.filter((a) => a.estado === "activo").map((a) => ({ valor: a.id, texto: nombreCompleto(a) }))} />}
+              <BotonEnviar variante="exito">Confirmar reserva</BotonEnviar>
+            </Formulario>
+          </Tarjeta>}
           {puedeEditar && !pago.anuladoEn && !pago.reservaPeriodo && (
             <Tarjeta titulo="Verificación del dinero">
               <p className="mb-3 text-sm text-slate-600">
@@ -173,6 +186,10 @@ export default async function DetallePago({ params, searchParams }: { params: Pr
           )}
 
           <Tarjeta titulo="Comprobante">
+            {puedeEditar && !pago.anuladoEn && !pago.documentoId && <Formulario accion={accionAdjuntarComprobante.bind(null, pago.id)}>
+              <Campo etiqueta="Adjuntar comprobante al pago" nombre="comprobante" type="file" accept="image/*,application/pdf" required />
+              <BotonEnviar variante="secundario" tamano="sm">Guardar comprobante</BotonEnviar>
+            </Formulario>}
             {pago.documento ? (
               <a href={`/api/documentos/${pago.documento.id}`} target="_blank" className="block">
                 {esImagen ? (

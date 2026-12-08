@@ -15,6 +15,7 @@ import type { ResultadoAccion } from "@/lib/utils";
 import { MONTO_RESERVA, periodoDeReserva } from "@/lib/reservas";
 import { hoy } from "@/server/fechas";
 import { ErrorNegocio } from "@/server/errores";
+import { auditar, bloquearCobranza } from "@/server/auditoria";
 
 function leerAplicaciones(fd: FormData): Aplicacion[] {
   const salida: Aplicacion[] = [];
@@ -107,6 +108,38 @@ export async function accionRegistrarReserva(alumnoId: number, periodo: string, 
   }, { revalidar: [`/alumnos/${alumnoId}`, "/pagos", "/mensualidades", "/alertas", "/"] });
   if (r.ok) redirect(`/alumnos/${alumnoId}?reserva=1`);
   return r;
+}
+
+export async function accionReservaDesdePago(pagoId: number, _: unknown, fd: FormData) {
+  return ejecutarAccion((ctx) => db.transaction(async (tx) => {
+    await bloquearCobranza(tx);
+    const [pago] = await tx.select().from(pagos).where(eq(pagos.id, pagoId));
+    const alumnoId = Number(fd.get("alumnoId"));
+    if (!pago || pago.anuladoEn || pago.reservaPeriodo || pago.monto !== MONTO_RESERVA || pago.montoAplicado || pago.estadoVerificacion !== "verificado") {
+      throw new ErrorNegocio("Este pago ya no cumple los requisitos para registrarse como reserva.");
+    }
+    if (!pago.alumnoId) {
+      if (!Number.isInteger(alumnoId) || alumnoId < 1 || alumnoId > 2147483647) throw new ErrorNegocio("Selecciona el alumno de la reserva.");
+      await tx.update(pagos).set({ alumnoId }).where(eq(pagos.id, pagoId));
+    }
+    return convertirPagoEnReserva(ctx, pagoId, periodoDeReserva(hoy()), tx);
+  }), { revalidar: ["/pagos", "/alumnos", "/alertas", "/informes", "/"], mensaje: "Pago asignado a la reserva de marzo." });
+}
+
+export async function accionAdjuntarComprobante(pagoId: number, _: unknown, fd: FormData) {
+  return ejecutarAccion(async (ctx) => {
+    const archivo = fd.get("comprobante");
+    if (!(archivo instanceof File) || !archivo.size || !["imagen", "pdf"].includes(tipoFuenteDeArchivo(archivo.name, archivo.type) ?? "")) {
+      throw new ErrorNegocio("Selecciona una foto o un PDF.");
+    }
+    return db.transaction(async (tx) => {
+      const [pago] = await tx.select().from(pagos).where(eq(pagos.id, pagoId)).for("update");
+      if (!pago || pago.anuladoEn || pago.documentoId) throw new ErrorNegocio("El pago no admite un nuevo comprobante.");
+      const { documento } = await guardarArchivo(archivo, { tipo: "voucher", usuarioId: ctx.usuarioId, entidadTipo: "pago", entidadId: pagoId }, tx);
+      await tx.update(pagos).set({ documentoId: documento.id }).where(eq(pagos.id, pagoId));
+      await auditar(tx, ctx, { accion: "adjuntar_comprobante", entidad: "pago", entidadId: pagoId, despues: { documentoId: documento.id } });
+    });
+  }, { revalidar: [`/pagos/${pagoId}`, "/pagos/revisar"], alertas: false, mensaje: "Comprobante adjuntado." });
 }
 
 export async function accionVerificar(pagoId: number, _: unknown, fd: FormData) {

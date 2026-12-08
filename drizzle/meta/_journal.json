@@ -50,6 +50,13 @@
       "when": 1796313157973,
       "tag": "0006_reservas_marzo",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796694390177,
+      "tag": "0007_datos_cotizacion",
+      "breakpoints": true
     }
   ]
 }

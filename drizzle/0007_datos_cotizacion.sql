@@ -1,0 +1,1 @@
+ALTER TABLE "cotizaciones" ADD COLUMN "datos_documento" jsonb;

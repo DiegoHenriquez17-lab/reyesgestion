@@ -13,7 +13,7 @@ export const metadata = { title: "Panel principal" };
 
 const ACCESOS = [
   { href: "/pagos/nuevo", texto: "Registrar pago", icono: Wallet, color: "bg-emerald-600" },
-  { href: "/importar?destino=pagos&modo=foto", texto: "Subir voucher / foto", icono: Camera, color: "bg-violet-600" },
+  { href: "/pagos/comprobantes", texto: "Cargar comprobantes", icono: Camera, color: "bg-violet-600" },
   { href: "/alumnos/nuevo", texto: "Nuevo alumno", icono: UserPlus, color: "bg-marca-700" },
   { href: "/importar", texto: "Importar Excel / PDF", icono: FileSpreadsheet, color: "bg-sky-600" },
   { href: "/informes", texto: "Informes", icono: FileBarChart, color: "bg-slate-700" },

@@ -6,7 +6,7 @@ import { EncabezadoPagina, Insignia, Tarjeta } from "@/components/ui/basicos";
 import { AreaTexto, BotonEnviar, Campo, Casilla, Formulario, Selector } from "@/components/ui/formularios";
 import { LecturaAdjunto } from "@/components/ui/lectura-adjunto";
 import { formatearFecha, formatearPesos, nombreCompleto } from "@/lib/formato";
-import { ESTADO_OPERACION_ETIQUETA, ESTADOS_COTIZACION, ESTADOS_VIAJE } from "@/lib/operaciones";
+import { CAMPOS_COMUNES_PLANTILLA, CAMPOS_COTIZACION, ESTADO_OPERACION_ETIQUETA, ESTADOS_COTIZACION, ESTADOS_VIAJE, PLANTILLAS_OPERACION, type TipoPlantillaOperacion } from "@/lib/operaciones";
 import { requerirUsuario } from "@/server/auth/sesion";
 import { db } from "@/server/db";
 import { personas } from "@/server/db/schema";
@@ -15,7 +15,8 @@ import { iaHabilitada } from "@/server/entorno";
 import { listarBuses, listarServicios } from "@/server/modulos/catalogos";
 import { listarConductores } from "@/server/modulos/flota";
 import { listarContratos, listarCotizaciones, listarViajes } from "@/server/modulos/operaciones";
-import { accionContrato, accionCotizacion, accionLeerContrato, accionProgramarCotizacion, accionViaje } from "./acciones";
+import { listarAdjuntosOperacion, listarPlantillasOperacion } from "@/server/modulos/plantillas-operacion";
+import { accionAdjuntoOperacion, accionContrato, accionCotizacion, accionLeerContrato, accionPlantillaOperacion, accionProgramarCotizacion, accionViaje } from "./acciones";
 
 export const metadata = { title: "Operaciones" };
 
@@ -48,6 +49,14 @@ function FormularioCotizacion({ opciones, cotizacion, hoyLocal }: { opciones: Op
       <Campo etiqueta="Fecha de solicitud" nombre="fechaSolicitud" type="date" defaultValue={cotizacion?.fechaSolicitud ?? hoyLocal} required />
       <Campo etiqueta="Fecha del servicio" nombre="fechaServicio" type="date" defaultValue={cotizacion?.fechaServicio ?? ""} required />
     </div>
+    <details className="rounded-lg border border-slate-200 p-3" open={cotizacion?.datosDocumento ? true : undefined}>
+      <summary className="cursor-pointer text-sm font-semibold">Datos para la cotización imprimible</summary>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        {CAMPOS_COTIZACION.map(([clave, etiqueta]) => clave === "incluye" || clave === "observaciones"
+          ? <AreaTexto key={clave} etiqueta={etiqueta} nombre={clave} defaultValue={cotizacion?.datosDocumento?.[clave] ?? ""} maxLength={800} />
+          : <Campo key={clave} etiqueta={etiqueta} nombre={clave} defaultValue={cotizacion?.datosDocumento?.[clave] ?? ""} maxLength={800} />)}
+      </div>
+    </details>
     <Selector etiqueta="Estado" nombre="estado" opciones={estados(ESTADOS_COTIZACION)} defaultValue={cotizacion?.estado ?? "pendiente"} />
     <BotonEnviar>Guardar cotización</BotonEnviar>
   </Formulario>;
@@ -89,15 +98,46 @@ function Edicion({ titulo, children }: { titulo: string; children: React.ReactNo
   </details>;
 }
 
+function EnlacesDocumento({ tipo, id, word }: { tipo: TipoPlantillaOperacion; id: number; word: boolean }) {
+  const ruta = `/api/operaciones/${tipo}/${id}`;
+  return <>
+    <a href={`${ruta}?ver=1`} className="enlace" target="_blank" rel="noreferrer">Generar {PLANTILLAS_OPERACION[tipo].nombre.toLowerCase()} PDF</a>
+    {word && <a href={`${ruta}?formato=docx`} className="enlace">Generar {PLANTILLAS_OPERACION[tipo].nombre.toLowerCase()} Word</a>}
+    {tipo === "viaje" && <a href={`${ruta}?formato=xlsx`} className="enlace">Planilla Excel</a>}
+  </>;
+}
+
+type Adjunto = Awaited<ReturnType<typeof listarAdjuntosOperacion>>[number];
+
+function Adjuntos({ envios, editable, tipo, id }: { envios: Adjunto[]; editable: boolean; tipo: "cotizacion" | "viaje" | "contrato"; id: number }) {
+  if (!editable && !envios.length) return null;
+  return <Edicion titulo={`Archivos adjuntos${envios.length ? ` (${envios.length})` : ""}`}>
+    <FilasPaginadas etiqueta="Páginas de archivos adjuntos" claseLista="space-y-2 pb-3" filas={envios.map((a) =>
+      <li key={a.id}><a href={`/api/documentos/${a.id}`} className="enlace" target="_blank" rel="noreferrer">{a.nombre}</a></li>)} />
+    {editable && <Formulario accion={accionAdjuntoOperacion.bind(null, tipo, id)}>
+      <Campo etiqueta="Adjuntar Word, PDF, Excel o foto" nombre="archivo" type="file" accept=".docx,.pdf,.xlsx,.xlsm,.csv,image/*" required />
+      <BotonEnviar tamano="sm" variante="secundario">Guardar adjunto</BotonEnviar>
+    </Formulario>}
+  </Edicion>;
+}
+
 export default async function PaginaOperaciones() {
   const usuario = await requerirUsuario();
   const editable = usuario.rol !== "consulta";
-  const [cs, vs, contratos, clientes, servicios, buses, conductores] = await Promise.all([
+  const [cs, vs, contratos, clientes, servicios, buses, conductores, plantillas, adjuntos] = await Promise.all([
     listarCotizaciones(), listarViajes(), listarContratos(),
     editable ? db.select({ id: personas.id, nombres: personas.nombres, apellidos: personas.apellidos, rut: personas.rut }).from(personas)
       .where(isNull(personas.eliminadoEn)).orderBy(asc(personas.apellidos), asc(personas.nombres)) : [],
-    listarServicios(), listarBuses(), listarConductores(),
+    listarServicios(), listarBuses(), listarConductores(), listarPlantillasOperacion(), listarAdjuntosOperacion(),
   ]);
+  const word = new Set(plantillas.filter((p) => p.archivo).map((p) => p.tipo));
+  const porOperacion = new Map<string, Adjunto[]>();
+  for (const adjunto of adjuntos) {
+    const clave = `${adjunto.entidadTipo}-${adjunto.entidadId}`;
+    const grupo = porOperacion.get(clave);
+    if (grupo) grupo.push(adjunto);
+    else porOperacion.set(clave, [adjunto]);
+  }
   const opciones = {
     clientes: clientes.map((p) => ({ valor: p.id, texto: `${nombreCompleto(p)}${p.rut ? ` · ${p.rut}` : ""}` })),
     servicios: servicios.map((s) => ({ valor: s.id, texto: s.nombre, activo: s.activo })),
@@ -110,6 +150,7 @@ export default async function PaginaOperaciones() {
     <EncabezadoPagina titulo="Operaciones" descripcion="Cotizaciones, viajes y contratos vinculados a clientes y servicios." />
     <nav aria-label="Secciones de operaciones" className="flex flex-wrap gap-4 text-sm">
       <a href="#cotizaciones" className="enlace">Cotizaciones</a><a href="#viajes" className="enlace">Viajes</a><a href="#contratos" className="enlace">Contratos</a>
+      {usuario.rol === "admin" && <a href="#plantillas" className="enlace">Plantillas</a>}
     </nav>
     {editable && !puedeCrear && <p className="text-sm text-slate-600">Para registrar una operación, crea el cliente en <Link href="/personas" className="enlace">Personas</Link> y un servicio activo en <Link href="/servicios" className="enlace">Servicios</Link>.</p>}
     <section id="cotizaciones" className="scroll-mt-20"><Tarjeta titulo="Cotizaciones">
@@ -118,10 +159,11 @@ export default async function PaginaOperaciones() {
       <FilasPaginadas etiqueta="Páginas de cotizaciones" claseLista="divide-y divide-slate-100" anclas={cs.map(({ cotizacion }) => `cotizacion-${cotizacion.id}`)} filas={cs.map(({ cotizacion: c, cliente, servicio, viajeId }) => <li key={c.id} id={`cotizacion-${c.id}`} className="scroll-mt-20 space-y-2 py-3 text-sm">
         <div className="flex flex-wrap items-center gap-2"><strong>#{c.id} · {servicio}</strong><span>{nombreCompleto(cliente)} · {formatearFecha(c.fechaServicio)} · {formatearPesos(c.monto)}</span><Insignia>{ESTADO_OPERACION_ETIQUETA[c.estado]}</Insignia></div>
         <p className="whitespace-pre-wrap">{c.detalle}</p>
-        <div className="flex flex-wrap items-center gap-3"><a href={`/api/operaciones/cotizacion/${c.id}`} className="enlace">Descargar PDF</a>
+        <div className="flex flex-wrap items-center gap-3"><EnlacesDocumento tipo="cotizacion" id={c.id} word={word.has("cotizacion")} />
           {viajeId && <a href={`#viaje-${viajeId}`} className="enlace">Ver viaje</a>}
           {!viajeId && editable && c.estado === "aceptada" && <BotonAccion accion={accionProgramarCotizacion.bind(null, c.id)} variante="secundario">Programar viaje</BotonAccion>}
         </div>
+        <Adjuntos editable={editable} tipo="cotizacion" id={c.id} envios={porOperacion.get(`adjunto_cotizacion-${c.id}`) ?? []} />
         {editable && <Edicion titulo="Editar cotización"><FormularioCotizacion opciones={opciones} cotizacion={c} hoyLocal={hoyLocal} /></Edicion>}
       </li>)} />
     </Tarjeta></section>
@@ -132,6 +174,11 @@ export default async function PaginaOperaciones() {
         <div className="flex flex-wrap items-center gap-2"><strong>{formatearFecha(v.fecha)} · {servicio}</strong><span>{nombreCompleto(cliente)} · {formatearPesos(v.monto)}</span><Insignia>{ESTADO_OPERACION_ETIQUETA[v.estado]}</Insignia></div>
         <p>{bus ? `Bus ${bus}` : "Bus por asignar"} · {opciones.conductores.find((c) => c.valor === v.conductorId)?.texto ?? "Conductor por asignar"} · {v.documentacionLista ? "Documentación lista" : "Documentación pendiente"}</p>
         <p className="whitespace-pre-wrap">{v.detalle}</p>
+        <div className="flex flex-wrap gap-3">
+          <EnlacesDocumento tipo="viaje" id={v.id} word={word.has("viaje")} />
+          <EnlacesDocumento tipo="checklist" id={v.id} word={word.has("checklist")} />
+        </div>
+        <Adjuntos editable={editable} tipo="viaje" id={v.id} envios={porOperacion.get(`adjunto_viaje-${v.id}`) ?? []} />
         {editable && <Edicion titulo="Editar viaje"><FormularioViaje opciones={opciones} viaje={v} /></Edicion>}
       </li>)} />
     </Tarjeta></section>
@@ -141,11 +188,25 @@ export default async function PaginaOperaciones() {
       <FilasPaginadas etiqueta="Páginas de contratos" claseLista="divide-y divide-slate-100" anclas={contratos.map(({ contrato }) => `contrato-${contrato.id}`)} filas={contratos.map(({ contrato: c, cliente, servicio }) => <li key={c.id} id={`contrato-${c.id}`} className="scroll-mt-20 space-y-2 py-3 text-sm">
         <div className="flex flex-wrap items-center gap-2"><strong>{c.titulo}</strong><span>{nombreCompleto(cliente)} · {servicio} · {formatearPesos(c.monto)}</span><Insignia color={!c.activo ? "gris" : c.fechaVencimiento < hoyLocal ? "rojo" : "verde"}>{!c.activo ? "Inactivo" : c.fechaVencimiento < hoyLocal ? "Vencido" : "Activo"}</Insignia></div>
         <p>{formatearFecha(c.fechaInicio)} al {formatearFecha(c.fechaVencimiento)}</p>
-        <div className="flex flex-wrap gap-3"><a href={`/api/operaciones/contrato/${c.id}`} className="enlace">Descargar borrador PDF</a>
+        <div className="flex flex-wrap gap-3"><EnlacesDocumento tipo="contrato" id={c.id} word={word.has("contrato")} />
           {c.documentoId && <a href={`/api/documentos/${c.documentoId}`} target="_blank" className="enlace">Abrir adjunto</a>}
         </div>
+        <Adjuntos editable={editable} tipo="contrato" id={c.id} envios={porOperacion.get(`adjunto_contrato-${c.id}`) ?? []} />
         {editable && <Edicion titulo="Editar contrato"><FormularioContrato opciones={opciones} contrato={c} /></Edicion>}
       </li>)} />
     </Tarjeta></section>
+    {usuario.rol === "admin" && <section id="plantillas" className="scroll-mt-20"><Tarjeta titulo="Plantillas madre en Word">
+      <p className="text-sm text-slate-600">Sube un .docx para cada documento. Escribe los campos entre llaves donde quieras insertar los datos. El Word generado conserva el diseño de la plantilla.</p>
+      {plantillas.map(({ tipo, archivo }) => <Edicion key={tipo} titulo={PLANTILLAS_OPERACION[tipo].nombre}>
+        {archivo && <p className="mb-3 text-sm">Plantilla activa <a href={`/api/documentos/${archivo.id}`} className="enlace">{archivo.nombre}</a></p>}
+        <p className="mb-3 flex flex-wrap gap-1">{[...CAMPOS_COMUNES_PLANTILLA, ...PLANTILLAS_OPERACION[tipo].campos].map((c) =>
+          <code key={c} className="rounded bg-slate-100 px-1.5 py-0.5 text-xs">{`{${c}}`}</code>)}</p>
+        <Formulario accion={accionPlantillaOperacion} reiniciar>
+          <input type="hidden" name="tipo" value={tipo} />
+          <Campo etiqueta={archivo ? "Reemplazar plantilla activa" : "Subir plantilla Word"} nombre="archivo" type="file" accept=".docx" required />
+          <BotonEnviar tamano="sm">Guardar plantilla</BotonEnviar>
+        </Formulario>
+      </Edicion>)}
+    </Tarjeta></section>}
   </div>;
 }

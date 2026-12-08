@@ -12,7 +12,7 @@ import { EstadoMensualidadInsignia, EstadoPagoInsignia } from "@/components/ui/e
 import { ESTADO_ALUMNO_ETIQUETA, MEDIO_PAGO_ETIQUETA } from "@/lib/constantes";
 import { formatearFecha, formatearFechaHora, formatearPeriodo, formatearPesos, nombreCompleto } from "@/lib/formato";
 import { formatearRut } from "@/lib/rut";
-import { periodoDeReserva } from "@/lib/reservas";
+import { observacionReservaPendiente, periodoDeReserva } from "@/lib/reservas";
 import { accionCambiarEstadoMensualidad } from "../../mensualidades/acciones";
 import { accionAdjuntarAlumno, accionAgregarResponsable, accionContinuidad2027, accionEliminarAlumno, accionQuitarResponsable } from "../acciones";
 import { FormularioResponsable } from "./formulario-responsable";
@@ -35,6 +35,7 @@ export default async function FichaAlumno({ params, searchParams }: { params: Pr
   const puedeEditar = usuario.rol !== "consulta";
   const periodoReserva = periodoDeReserva(hoyStr);
   const reserva = ficha.pagos.find((pago) => pago.reservaPeriodo === periodoReserva && !pago.anuladoEn);
+  const reservaPendiente = !reserva && observacionReservaPendiente(Number(periodoReserva.slice(0, 4)), alumno.observaciones, p.observaciones);
   const marzo = ficha.mensualidades.find((m) => m.periodo === periodoReserva);
   const saldoMarzo = marzo && ["pendiente", "parcial"].includes(marzo.estado) ? Math.max(0, marzo.monto - marzo.montoPagado) : 0;
   const aplicacionesPorMes = new Map<number, typeof ficha.aplicaciones>();
@@ -56,8 +57,9 @@ export default async function FichaAlumno({ params, searchParams }: { params: Pr
           </span>
         }
         acciones={
-          puedeEditar && (
-            <>
+          <>
+            <BotonEnlace href={`/api/alumnos/${alumno.id}/ficha`} variante="secundario" target="_blank" prefetch={false}>Imprimir ficha</BotonEnlace>
+            {puedeEditar && <>
               <BotonEnlace href={`/alumnos/${alumno.id}/editar`} variante="secundario">
                 Editar
               </BotonEnlace>
@@ -68,10 +70,13 @@ export default async function FichaAlumno({ params, searchParams }: { params: Pr
                 {reserva ? "Ver reserva" : "Reserva"}
               </BotonEnlace>
               <BotonEnlace href={`/devoluciones?alumno=${alumno.id}`} variante="secundario">Devoluciones</BotonEnlace>
-            </>
-          )
+            </>}
+          </>
         }
       />
+      {reservaPendiente && <div className="mb-4"><Aviso tipo="advertencia">
+        Las observaciones mencionan una reserva pendiente para {formatearPeriodo(periodoReserva)}.
+      </Aviso></div>}
 
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Indicador etiqueta="Deuda vencida" valor={formatearPesos(resumen.deudaVencida)} detalle={`${resumen.mesesVencidos} mes(es)`} color={resumen.deudaVencida > 0 ? "rojo" : "verde"} />

@@ -158,6 +158,11 @@ export default async function PaginaImportacion({ params, searchParams }: { para
                       Mantener actuales en duplicados
                     </BotonAccion>
                   )}
+                  {imp.opciones?.verificado && pendientes.some((f) => !f.decision && f.datos.puedeVerificarExistente) && (
+                    <BotonAccion accion={accionDecidirTodas.bind(null, imp.id)} ocultos={{ accion: "posible_duplicado", decision: "verificar" }}>
+                      Seleccionar coincidencias bancarias exactas
+                    </BotonAccion>
+                  )}
                 </div>
               )}
             </Tarjeta>

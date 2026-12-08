@@ -5,7 +5,7 @@ import { autoTable, type RowInput } from "jspdf-autotable";
 import { esNumerico, formatearValor, type FilaInforme, type Informe } from "@/lib/informe";
 
 /** Exporta cualquier informe a Excel (.xlsx) con formato. */
-export async function informeAExcel(inf: Informe): Promise<Buffer> {
+export async function informeAExcel(inf: Informe, cuadricula = false): Promise<Buffer> {
   const libro = new ExcelJS.Workbook();
   libro.creator = inf.empresa;
   libro.created = new Date();
@@ -46,6 +46,10 @@ export async function informeAExcel(inf: Informe): Promise<Buffer> {
     );
     inf.columnas.forEach((c, i) => {
       const cell = r.getCell(i + 1);
+      if (cuadricula) {
+        const borde = { style: "thin" as const, color: { argb: "FFCBD5E1" } };
+        cell.border = { top: borde, right: borde, bottom: borde, left: borde };
+      }
       if (c.tipo === "pesos") cell.numFmt = '"$"#,##0';
       if (c.tipo === "numero") cell.numFmt = "#,##0";
       if (c.tipo === "porcentaje") cell.numFmt = "0.0%";
@@ -87,18 +91,30 @@ export async function informeAExcel(inf: Informe): Promise<Buffer> {
 }
 
 /** Exporta cualquier informe a PDF (A4 horizontal) con tabla, subtotales y total general. */
-export function informeAPdf(inf: Informe): Buffer {
-  const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+export function informeAPdf(inf: Informe, opciones: { vertical?: boolean; cuadricula?: boolean; logo?: Uint8Array } = {}): Buffer {
+  const doc = new jsPDF({ orientation: opciones.vertical ? "portrait" : "landscape", unit: "mm", format: "a4" });
   const ancho = doc.internal.pageSize.getWidth();
   let y = 14;
-  doc.setFontSize(10).setTextColor(90).text(inf.empresa, 14, y);
-  doc.setFontSize(8).text(`Generado: ${inf.generadoEn}`, ancho - 14, y, { align: "right" });
+  if (opciones.logo) {
+    doc.addImage(opciones.logo, "PNG", ancho - 73, 8, 59, 29);
+    doc.setFontSize(9).setTextColor(65).text(inf.empresa, 14, y);
+    doc.setFontSize(8).text(`Generado: ${inf.generadoEn}`, 14, y + 5);
+    doc.setDrawColor(23, 66, 132).setLineWidth(0.8).line(14, 41, ancho - 14, 41);
+    doc.setDrawColor(100, 169, 60).setLineWidth(0.8).line(ancho - 72, 41, ancho - 14, 41);
+    y = 43;
+  } else {
+    doc.setFontSize(10).setTextColor(90).text(inf.empresa, 14, y);
+    doc.setFontSize(8).text(`Generado: ${inf.generadoEn}`, ancho - 14, y, { align: "right" });
+  }
   y += 7;
-  doc.setFontSize(15).setTextColor(20).setFont("helvetica", "bold").text(inf.titulo, 14, y);
+  doc.setFontSize(15).setTextColor(23, 55, 110).setFont("helvetica", "bold").text(inf.titulo, 14, y);
   doc.setFont("helvetica", "normal");
   if (inf.subtitulo) {
     y += 6;
-    doc.setFontSize(9).setTextColor(100).text(inf.subtitulo, 14, y);
+    doc.setFontSize(9).setTextColor(100);
+    const lineas = doc.splitTextToSize(inf.subtitulo, ancho - 28);
+    doc.text(lineas, 14, y);
+    y += (lineas.length - 1) * 4;
   }
   y += 5;
 
@@ -142,10 +158,16 @@ export function informeAPdf(inf: Informe): Buffer {
   }
 
   autoTable(doc, {
+    theme: opciones.cuadricula ? "grid" : "striped",
     startY: y + 2,
     head: [inf.columnas.map((c) => c.titulo)],
     body: cuerpo,
-    styles: { fontSize: 7.5, cellPadding: 1.4, overflow: "linebreak" },
+    styles: {
+      fontSize: opciones.vertical ? (opciones.cuadricula ? 8.5 : 10) : 7.5,
+      cellPadding: opciones.vertical && !opciones.cuadricula ? 2.1 : 1.4,
+      minCellHeight: inf.codigo === "asistencia" ? 6.5 : 0,
+      overflow: "linebreak",
+    },
     headStyles: { fillColor: [30, 58, 138], textColor: 255, fontStyle: "bold" },
     columnStyles: Object.fromEntries(inf.columnas.map((c, i) => [i, { halign: esNumerico(c.tipo) ? "right" : "left" }])),
     margin: { left: 14, right: 14 },
@@ -160,8 +182,10 @@ export function informeAPdf(inf: Informe): Buffer {
     let yn = (doc.lastAutoTable?.finalY ?? y) + 6;
     doc.setFontSize(8).setTextColor(80);
     for (const nota of inf.notas) {
-      doc.text(nota, 14, yn);
-      yn += 4;
+      const lineas = doc.splitTextToSize(nota, ancho - 28);
+      if (yn + lineas.length * 4 > doc.internal.pageSize.getHeight() - 12) { doc.addPage(); yn = 15; }
+      doc.text(lineas, 14, yn);
+      yn += lineas.length * 4;
     }
   }
   return Buffer.from(doc.output("arraybuffer"));

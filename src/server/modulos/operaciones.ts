@@ -1,7 +1,7 @@
 import "server-only";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
-import { ESTADOS_COTIZACION, ESTADOS_VIAJE } from "@/lib/operaciones";
+import { CAMPOS_COTIZACION, ESTADOS_COTIZACION, ESTADOS_VIAJE } from "@/lib/operaciones";
 import { fecha, idOpcional, textoOpcional } from "@/lib/validaciones";
 import { guardarArchivo, tipoFuenteDeArchivo } from "@/server/almacenamiento";
 import { auditar, type Contexto } from "@/server/auditoria";
@@ -36,10 +36,10 @@ export function listarCotizaciones(tx: DbOTx = db, estado?: typeof ESTADOS_COTIZ
     .orderBy(desc(cotizaciones.fechaSolicitud), desc(cotizaciones.id));
 }
 
-export function listarViajes(tx: DbOTx = db, estado?: typeof ESTADOS_VIAJE[number]) {
-  return tx.select({ viaje: viajes, cliente: personas, servicio: servicios.nombre, bus: buses.numero }).from(viajes)
+export function listarViajes(tx: DbOTx = db, estado?: typeof ESTADOS_VIAJE[number], id?: number) {
+  return tx.select({ viaje: viajes, cliente: personas, servicio: servicios.nombre, bus: buses.numero, patente: buses.patente }).from(viajes)
     .innerJoin(personas, eq(personas.id, viajes.clienteId)).innerJoin(servicios, eq(servicios.id, viajes.servicioId)).leftJoin(buses, eq(buses.id, viajes.busId))
-    .where(estado ? eq(viajes.estado, estado) : undefined).orderBy(desc(viajes.fecha), desc(viajes.id));
+    .where(and(estado ? eq(viajes.estado, estado) : undefined, id ? eq(viajes.id, id) : undefined)).orderBy(desc(viajes.fecha), desc(viajes.id));
 }
 
 export function listarContratos(tx: DbOTx = db, id?: number) {
@@ -49,7 +49,11 @@ export function listarContratos(tx: DbOTx = db, id?: number) {
 }
 
 export async function guardarCotizacion(ctx: Contexto, id: number | null, entrada: unknown) {
-  const { motivo, ...datos } = z.object({ ...base, fechaSolicitud: fecha, fechaServicio: fecha, estado: z.enum(ESTADOS_COTIZACION) }).parse(entrada);
+  const extras = Object.fromEntries(CAMPOS_COTIZACION.map(([clave]) => [clave, z.string().trim().max(800).optional()]));
+  const { motivo, fechaSolicitud, fechaServicio, estado, clienteId, servicioId, detalle, monto, ...campos } =
+    z.object({ ...base, ...extras, fechaSolicitud: fecha, fechaServicio: fecha, estado: z.enum(ESTADOS_COTIZACION) }).parse(entrada);
+  const datosDocumento = Object.fromEntries(Object.entries(campos).filter(([, valor]) => valor));
+  const datos = { fechaSolicitud, fechaServicio, estado, clienteId, servicioId, detalle, monto };
   if (datos.fechaServicio < datos.fechaSolicitud) throw new ErrorNegocio("El servicio debe ser igual o posterior a la fecha de solicitud.");
   return db.transaction(async (tx) => {
     await comprobarClienteServicio(tx, datos);
@@ -62,8 +66,9 @@ export async function guardarCotizacion(ctx: Contexto, id: number | null, entrad
         throw new ErrorNegocio("Esta cotización ya está vinculada a un viaje. Mantén su cliente, servicio y estado aceptado.");
       }
     }
-    const [despues] = antes ? await tx.update(cotizaciones).set(datos).where(eq(cotizaciones.id, antes.id)).returning()
-      : await tx.insert(cotizaciones).values(datos).returning();
+    const cambios = { ...datos, datosDocumento: Object.keys(campos).length ? datosDocumento : antes?.datosDocumento ?? null };
+    const [despues] = antes ? await tx.update(cotizaciones).set(cambios).where(eq(cotizaciones.id, antes.id)).returning()
+      : await tx.insert(cotizaciones).values(cambios).returning();
     await auditar(tx, ctx, { accion: antes ? "actualizar" : "crear", entidad: "cotizacion", entidadId: despues.id, antes, despues, motivo: razon });
     return despues;
   });

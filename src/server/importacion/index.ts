@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { rangoPagina, REGISTROS_POR_PAGINA } from "@/lib/paginacion";
 import { db } from "@/server/db";
 import { alumnos, importacionFilas, importaciones, personas, usuarios } from "@/server/db/schema";
@@ -9,7 +9,7 @@ import { iaHabilitada } from "@/server/entorno";
 import { ErrorNegocio } from "@/server/errores";
 import { actualizarAlumno, crearAlumno, vincularResponsable } from "@/server/modulos/alumnos";
 import { actualizarPersona, obtenerOCrearPersona } from "@/server/modulos/personas";
-import { registrarPago } from "@/server/modulos/pagos";
+import { confirmarCruceBancario, registrarPago } from "@/server/modulos/pagos";
 import { CAMPOS_IMPORTACION, proponerMapeo } from "@/lib/importacion-campos";
 import { nombreCompleto } from "@/lib/formato";
 import { coincidenciaNombres, normalizarTexto } from "@/lib/texto";
@@ -67,7 +67,7 @@ export async function iniciarImportacion(
       await guardarFilasOriginales(imp.id, tabla.filas);
       await db
         .update(importaciones)
-        .set({ estado: "en_revision", columnas: tabla.columnas, mapeo: tabla.mapeo ?? proponerMapeo(tabla.columnas, destino) })
+        .set({ estado: "en_revision", columnas: tabla.columnas, mapeo: { ...(tabla.mapeo ?? proponerMapeo(tabla.columnas, destino)) } })
         .where(eq(importaciones.id, imp.id));
       return { id: imp.id, requiereMapeo: true };
     }
@@ -83,7 +83,9 @@ export async function iniciarImportacion(
       tipo: tipoFuente === "csv" || tipoFuente === "excel" ? "pdf" : tipoFuente,
       destino,
       textoWord: tipoFuente === "word" ? await textoDeWord(buffer) : undefined,
-      indicaciones: opciones.indicaciones,
+      indicaciones: destino === "pagos" && opciones.verificado
+        ? ["Cartola bancaria de la cuenta receptora. Extrae solamente abonos entrantes; omite cargos, saldos, totales y montos de otras columnas.", opciones.indicaciones].filter(Boolean).join("\n")
+        : opciones.indicaciones,
     });
     const filas = resultado.registros.map((r) => {
       const valores: Record<string, unknown> = {};
@@ -182,7 +184,7 @@ export async function analizarImportacion(id: number) {
   for (let i = 0; i < filas.length; i += 12) {
     await Promise.all(filas.slice(i, i + 12).map(async (f) => {
       const { datos: mapeados, confianzas, nota } = datosParaRevision(f.datosOriginales, imp.mapeo);
-      const r = await analizarFila(imp.destino, mapeados, confianzas, rutsVistos, operacionesVistas);
+      const r = await analizarFila(imp.destino, mapeados, confianzas, rutsVistos, operacionesVistas, !!imp.opciones?.verificado);
       if (nota) r.advertencias.push(`Nota de la lectura: ${nota}`);
       resumen[r.accion] = (resumen[r.accion] ?? 0) + 1;
       await db
@@ -205,10 +207,10 @@ export async function analizarImportacion(id: number) {
   }).where(and(eq(importaciones.id, id), eq(importaciones.estado, imp.estado)));
 }
 
-function analizarFila(destino: DestinoImportacion, datos: Record<string, unknown>, confianzas?: Confianzas, rutsVistos = new Set<string>(), operacionesVistas = new Set<string>()) {
+function analizarFila(destino: DestinoImportacion, datos: Record<string, unknown>, confianzas?: Confianzas, rutsVistos = new Set<string>(), operacionesVistas = new Set<string>(), cartola = false) {
   switch (destino) {
     case "alumnos": return analizarFilaAlumno(datos, { rutsVistos, confianzas });
-    case "pagos": return analizarFilaPago(datos, { operacionesVistas, confianzas });
+    case "pagos": return analizarFilaPago(datos, { operacionesVistas, confianzas, cartola });
     case "conductores": return analizarConductor(datos, confianzas);
   }
 }
@@ -222,7 +224,7 @@ export async function corregirFila(ctx: Contexto, id: number, filaId: number, en
   const datosOriginales = { ...fila.datosOriginales, __correcciones: correcciones };
   const anterior = datosParaRevision(fila.datosOriginales, imp.mapeo);
   const { datos, confianzas } = datosParaRevision(datosOriginales, imp.mapeo);
-  const r = await analizarFila(imp.destino, datos, confianzas);
+  const r = await analizarFila(imp.destino, datos, confianzas, undefined, undefined, !!imp.opciones?.verificado);
   await db.transaction(async (tx) => {
     const [vigente] = await tx.select().from(importaciones).where(eq(importaciones.id, id)).for("update");
     if (vigente?.estado !== "en_revision" || JSON.stringify(vigente.mapeo) !== JSON.stringify(imp.mapeo)) throw new ErrorNegocio("La importación cambió. Vuelve a abrir la revisión.");
@@ -243,6 +245,9 @@ export async function decidirFila(id: number, filaId: number, decision: Decision
     if (imp?.estado !== "en_revision") throw new ErrorNegocio("La importación ya no está en revisión.");
     const [f] = await tx.select().from(importacionFilas).where(and(eq(importacionFilas.id, filaId), eq(importacionFilas.importacionId, id))).for("update");
     if (!f || f.estado !== "pendiente") throw new ErrorNegocio("La fila ya fue procesada.");
+    if (decision === "verificar" && (imp.destino !== "pagos" || !imp.opciones?.verificado || !f.datos.puedeVerificarExistente)) {
+      throw new ErrorNegocio("La fila no tiene una coincidencia bancaria verificable.");
+    }
     const datos = conciliar === undefined ? f.datos : { ...f.datos, conciliar };
     await tx.update(importacionFilas).set({ decision, datos }).where(eq(importacionFilas.id, filaId));
   });
@@ -250,6 +255,19 @@ export async function decidirFila(id: number, filaId: number, decision: Decision
 
 /** Aplica la misma decisión a todas las filas pendientes con cierta acción propuesta. */
 export async function decidirPorAccion(id: number, accion: string, decision: DecisionFila) {
+  if (accion === "posible_duplicado" && decision === "verificar") {
+    return db.transaction(async (tx) => {
+      const [imp] = await tx.select().from(importaciones).where(eq(importaciones.id, id)).for("update");
+      if (imp?.estado !== "en_revision" || imp.destino !== "pagos" || !imp.opciones?.verificado) {
+        throw new ErrorNegocio("Solo puedes elegir coincidencias de una cartola en revisión.");
+      }
+      await tx.update(importacionFilas).set({ decision }).where(and(
+        eq(importacionFilas.importacionId, id), eq(importacionFilas.estado, "pendiente"),
+        eq(importacionFilas.accionPropuesta, "posible_duplicado"), isNull(importacionFilas.decision),
+        sql`${importacionFilas.datos}->>'puedeVerificarExistente' = 'true'`,
+      ));
+    });
+  }
   if (!((accion === "crear" && decision === "crear") || (accion === "actualizar" && decision === "actualizar") || (accion === "posible_duplicado" && decision === "mantener"))) {
     throw new ErrorNegocio("La decisión en bloque no es válida.");
   }
@@ -261,6 +279,7 @@ export async function decidirPorAccion(id: number, accion: string, decision: Dec
         eq(importacionFilas.importacionId, id),
         eq(importacionFilas.estado, "pendiente"),
         eq(importacionFilas.accionPropuesta, accion as "crear" | "actualizar" | "posible_duplicado"),
+        decision === "mantener" ? sql`coalesce(${importacionFilas.datos}->>'puedeVerificarExistente', 'false') <> 'true'` : undefined,
       ),
     );
 }
@@ -444,8 +463,15 @@ async function aplicarFilaPago(ctx: Contexto, tx: Tx, f: Fila, imp: typeof impor
     sugerencia?: { alumnoId: number; pagadorPersonaId: number | null; aplicaciones: { mensualidadId: number; monto: number }[] } | null;
     conciliar?: boolean;
   };
+  if (f.decision === "verificar") {
+    if (!imp.opciones?.verificado || !f.registroExistenteId || !d.puedeVerificarExistente) throw new ErrorNegocio("La fila requiere revisión.");
+    const pago = await confirmarCruceBancario(ctx, tx, f.registroExistenteId, {
+      numeroOperacion: String(d.numeroOperacion), monto: Number(d.monto), fechaPago: String(d.fechaPago),
+    }, `Cruce con cartola #${imp.id}, fila ${f.numeroFila}`);
+    return pago.id;
+  }
   const conciliar = !!d.conciliar && !!d.sugerencia;
-  const esVoucher = imp.tipoFuente === "imagen" || imp.tipoFuente === "pdf";
+  const esVoucher = !imp.opciones?.verificado && (imp.tipoFuente === "imagen" || imp.tipoFuente === "pdf");
   const pago = await registrarPago(
     ctx,
     {

@@ -22,7 +22,7 @@ const PESTANAS = [
 type Sp = { pagina?: string; verificacion?: string; conciliacion?: string; q?: string; desde?: string; hasta?: string; reserva?: string };
 
 export default async function PaginaPagos({ searchParams }: { searchParams: Promise<Sp> }) {
-  await requerirUsuario();
+  const usuario = await requerirUsuario();
   const sp = await searchParams;
   const filtros: FiltrosPagos = {
     verificacion: sp.verificacion as EstadoVerificacion | undefined,
@@ -43,13 +43,13 @@ export default async function PaginaPagos({ searchParams }: { searchParams: Prom
         descripcion={`${rango.total} pago(s) · ${total.toLocaleString("es-CL", { style: "currency", currency: "CLP" })}`}
         acciones={
           <>
+            {usuario.rol !== "consulta" && <BotonEnlace href="/pagos/revisar" variante="secundario">Revisar en lote</BotonEnlace>}
+            <BotonEnlace href="/informes/reservas" variante="secundario">Informe de reservas</BotonEnlace>
             <BotonEnlace href="/devoluciones" variante="secundario">Devoluciones</BotonEnlace>
             <BotonEnlace href="/importar?destino=pagos" variante="secundario">
               Importar cartola
             </BotonEnlace>
-            <BotonEnlace href="/importar?destino=pagos&modo=foto" variante="secundario">
-              Subir voucher
-            </BotonEnlace>
+            {usuario.rol !== "consulta" && <BotonEnlace href="/pagos/comprobantes" variante="secundario">Cargar comprobantes</BotonEnlace>}
             <BotonEnlace href="/pagos/nuevo" variante="exito">
               + Registrar pago
             </BotonEnlace>

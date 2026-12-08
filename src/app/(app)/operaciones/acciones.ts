@@ -5,8 +5,25 @@ import { ejecutarAccion } from "@/server/acciones";
 import { guardarContrato, guardarCotizacion, guardarViaje, programarCotizacion } from "@/server/modulos/operaciones";
 import { proponerDocumento } from "@/server/importacion/documento";
 import { ErrorNegocio } from "@/server/errores";
+import { guardarAdjuntoOperacion, guardarPlantillaOperacion } from "@/server/modulos/plantillas-operacion";
 
 const revalidar = ["/operaciones", "/alertas", "/informes", "/"];
+
+export async function accionPlantillaOperacion(_: unknown, fd: FormData) {
+  return ejecutarAccion(async (ctx) => {
+    const archivo = fd.get("archivo");
+    if (!(archivo instanceof File)) throw new ErrorNegocio("Selecciona la plantilla Word.");
+    return guardarPlantillaOperacion(ctx, String(fd.get("tipo")), archivo);
+  }, { roles: ["admin"], revalidar: ["/operaciones"], alertas: false, mensaje: "Plantilla guardada y lista para generar documentos." });
+}
+
+export async function accionAdjuntoOperacion(tipo: "cotizacion" | "viaje" | "contrato", id: number, _: unknown, fd: FormData) {
+  return ejecutarAccion(async (ctx) => {
+    const archivo = fd.get("archivo");
+    if (!(archivo instanceof File)) throw new ErrorNegocio("Selecciona el archivo de la operación.");
+    return guardarAdjuntoOperacion(ctx, tipo, id, archivo);
+  }, { revalidar: ["/operaciones"], alertas: false, mensaje: "Archivo incorporado." });
+}
 
 export async function accionLeerContrato(fd: FormData) {
   return ejecutarAccion((ctx) => {

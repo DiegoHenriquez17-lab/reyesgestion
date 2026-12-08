@@ -19,6 +19,8 @@ import { nivelDeParametro, nivelPorUmbral, textoPlazo } from "./umbrales";
 import { listarDocumentosControl, listarPlanes } from "@/server/modulos/flota";
 import { listarContratos, listarCotizaciones, listarViajes } from "@/server/modulos/operaciones";
 import { estadoAlumnoEn } from "@/server/modulos/alumnos";
+import { listarReservasYObservaciones } from "@/server/informes/escolares";
+import { periodoDeReserva } from "@/lib/reservas";
 
 export type AlertaCandidata = {
   clave: string;
@@ -67,6 +69,15 @@ async function mensualidadesAbiertas(tx: DbOTx) {
 }
 
 const GENERADORES: Record<string, Generador> = {
+  "pagos.reserva_pendiente": async (tx, regla, hoy) => {
+    const periodo = periodoDeReserva(hoy);
+    const filas = await listarReservasYObservaciones(Number(periodo.slice(0, 4)), tx);
+    return filas.flatMap((a) => a.observacionPendiente ? [{
+      ...base(regla, "alumno", a.id), clave: `${regla.codigo}:alumno:${a.id}:${periodo}`,
+      nivel: nivelDeParametro(regla.parametros.nivel, "amarillo"), titulo: `Revisar reserva · ${nombreCompleto(a)}`,
+      detalle: a.observacionPendiente, enlace: `/alumnos/${a.id}`, fechaReferencia: periodo,
+    }] : []);
+  },
   "pagos.conciliado": async (tx, regla) => {
     const dias = Number(regla.parametros.dias ?? 7);
     if (!Number.isFinite(dias) || dias < 1) return [];

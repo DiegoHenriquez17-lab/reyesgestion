@@ -45,6 +45,8 @@ export default async function PaginaAlertas({ searchParams }: { searchParams: Pr
         descripcion="Todo lo que requiere atención, de todos los módulos. Las alertas se resuelven solas cuando se corrige la causa."
         acciones={
           <>
+            {puedeEditar && <BotonEnlace href="/pagos/revisar" variante="secundario">Revisar pagos en lote</BotonEnlace>}
+            <BotonEnlace href="/informes/reservas" variante="secundario">Reservas en observaciones</BotonEnlace>
             {usuario.rol === "admin" && (
               <BotonEnlace href="/configuracion/alertas" variante="secundario">
                 Configurar alertas

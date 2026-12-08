@@ -320,13 +320,14 @@ export async function quitarAplicacion(ctx: Contexto, aplicacionId: number, moti
   });
 }
 
-export async function cambiarVerificacion(ctx: Contexto, pagoId: number, estado: EstadoVerificacion, motivo?: string | null) {
+export async function cambiarVerificacion(ctx: Contexto, pagoId: number, estado: EstadoVerificacion, motivo?: string | null, conexion?: DbOTx) {
   if (!["verificado", "por_verificar", "rechazado"].includes(estado)) throw new ErrorNegocio("Estado de verificación inválido.");
-  return db.transaction(async (tx) => {
+  const ejecutar = async (tx: DbOTx) => {
     await bloquearCobranza(tx);
     const [p] = await tx.select().from(pagos).where(eq(pagos.id, pagoId));
     if (!p) throw new ErrorNegocio("El pago no existe.");
     if (p.anuladoEn) throw new ErrorNegocio("El pago está anulado.");
+    if (p.estadoVerificacion === estado) return p;
     if (p.reservaPeriodo && estado !== "verificado") throw new ErrorNegocio("Para revertir una reserva, anula el pago con su motivo.");
     if (estado === "rechazado") {
       if (!motivo?.trim()) throw new ErrorNegocio("Indica por qué se rechaza el pago.");
@@ -347,6 +348,59 @@ export async function cambiarVerificacion(ctx: Contexto, pagoId: number, estado:
       periodoCerrado,
     });
     return n;
+  };
+  return conexion ? ejecutar(conexion) : db.transaction(ejecutar);
+}
+
+export function pagosCoincidentesConCartola(movimiento: {
+  numeroOperacion: string; monto: number; fechaPago: string;
+}, tx: DbOTx = db) {
+  return tx.select().from(pagos).where(and(isNull(pagos.anuladoEn), eq(pagos.numeroOperacion, movimiento.numeroOperacion),
+    eq(pagos.fechaPago, movimiento.fechaPago), eq(pagos.monto, movimiento.monto))).limit(2);
+}
+
+export async function confirmarCruceBancario(ctx: Contexto, tx: DbOTx, pagoId: number, movimiento: {
+  numeroOperacion: string; monto: number; fechaPago: string;
+}, motivo: string) {
+  await bloquearCobranza(tx);
+  const exactas = await pagosCoincidentesConCartola(movimiento, tx);
+  if (exactas.length !== 1 || exactas[0].id !== pagoId || exactas[0].estadoVerificacion === "rechazado") {
+    throw new ErrorNegocio("La coincidencia bancaria cambió. Revisa el pago existente y vuelve a analizar la fila.");
+  }
+  return cambiarVerificacion(ctx, pagoId, "verificado", motivo, tx);
+}
+
+export async function aplicarPagoDeLote(ctx: Contexto, id: number, propuesta: {
+  revision: number; modo: "verificar" | "conciliar" | "reserva";
+  alumnoId?: number; aplicaciones?: Aplicacion[];
+}, periodo: string, motivo?: string | null) {
+  return db.transaction(async (tx) => {
+    await bloquearCobranza(tx);
+    const [pago] = await tx.select().from(pagos).where(eq(pagos.id, id));
+    if (!pago || pago.anuladoEn || pago.reservaPeriodo || pago.actualizadoEn.getTime() !== propuesta.revision) {
+      throw new ErrorNegocio("El pago cambió. Revisa su estado y vuelve a seleccionarlo.");
+    }
+    if (propuesta.modo === "verificar") {
+      if (pago.estadoVerificacion !== "por_verificar") throw new ErrorNegocio("El pago ya fue revisado.");
+      return cambiarVerificacion(ctx, id, "verificado", motivo, tx);
+    }
+    if (pago.estadoVerificacion !== "verificado" || pago.estadoConciliacion === "conciliado") {
+      throw new ErrorNegocio("Primero verifica el dinero y revisa si ya fue conciliado.");
+    }
+    if (propuesta.modo === "reserva") {
+      if (!propuesta.alumnoId || pago.alumnoId !== propuesta.alumnoId) throw new ErrorNegocio("Revisa el alumno de la reserva.");
+      return convertirPagoEnReserva(ctx, id, periodo, tx);
+    }
+    const aplicaciones = propuesta.aplicaciones ?? [];
+    if (!propuesta.alumnoId || !aplicaciones.length || aplicaciones.reduce((s, a) => s + a.monto, 0) !== pago.monto - pago.montoAplicado) {
+      throw new ErrorNegocio("El saldo del pago cambió o requiere conciliación manual.");
+    }
+    const cuotas = await tx.select({ id: mensualidades.id }).from(mensualidades)
+      .innerJoin(alumnos, eq(alumnos.id, mensualidades.alumnoId))
+      .where(and(eq(mensualidades.alumnoId, propuesta.alumnoId), isNull(alumnos.eliminadoEn),
+        inArray(mensualidades.id, aplicaciones.map((a) => a.mensualidadId))));
+    if (cuotas.length !== aplicaciones.length) throw new ErrorNegocio("Las cuotas seleccionadas no corresponden al alumno.");
+    return aplicarPagoEnTx(tx, ctx, id, aplicaciones, motivo);
   });
 }
 

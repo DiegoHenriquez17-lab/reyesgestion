@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, date, index, integer, pgTable, text } from "drizzle-orm/pg-core";
-import { ESTADOS_COTIZACION, ESTADOS_VIAJE } from "@/lib/operaciones";
+import { boolean, check, date, index, integer, jsonb, pgTable, text } from "drizzle-orm/pg-core";
+import { ESTADOS_COTIZACION, ESTADOS_VIAJE, type DatosCotizacion } from "@/lib/operaciones";
 import { marcasDeTiempo } from "./_comun";
 import { documentos } from "./documentos";
 import { buses, conductores, servicios } from "./flota";
@@ -11,6 +11,7 @@ export const cotizaciones = pgTable("cotizaciones", {
   clienteId: integer().notNull().references(() => personas.id),
   servicioId: integer().notNull().references(() => servicios.id),
   detalle: text().notNull(),
+  datosDocumento: jsonb().$type<DatosCotizacion>(),
   fechaSolicitud: date().notNull(),
   fechaServicio: date().notNull(),
   monto: integer().notNull(),

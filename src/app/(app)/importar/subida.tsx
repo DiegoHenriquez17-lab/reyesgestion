@@ -98,8 +98,8 @@ export function FormularioSubida({ destinoInicial, modoFoto, iaDisponible }: { d
           </div>
         )}
 
-        {destino === "pagos" && (esTabla || !archivo) && (
-          <Casilla nombre="verificado" defaultChecked etiqueta="Es una cartola del banco: el dinero ya está confirmado" />
+        {destino === "pagos" && (
+          <Casilla key={esTabla ? "tabla" : "documento"} nombre="verificado" defaultChecked={esTabla} etiqueta="Es una cartola bancaria con abonos confirmados" />
         )}
 
         <BotonEnviar tamano="lg" className="w-full" textoEnviando={necesitaIa ? "Leyendo con IA… (puede tardar un minuto)" : "Analizando…"}>

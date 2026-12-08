@@ -4,7 +4,7 @@ import { db } from "@/server/db";
 import { alumnoResponsables, alumnos, buses, mensualidades, personas, servicios } from "@/server/db/schema";
 import { leerConfig } from "@/server/configuracion";
 import { buscarPersonaPorRut, posiblesDuplicados } from "@/server/modulos/personas";
-import { pagosSimilares } from "@/server/modulos/pagos";
+import { pagosCoincidentesConCartola, pagosSimilares } from "@/server/modulos/pagos";
 import { sugerirConciliacion } from "@/server/modulos/conciliacion";
 import { resolverBus, resolverServicio } from "@/server/modulos/catalogos";
 import { normalizarRut, rutEsValido } from "@/lib/rut";
@@ -342,7 +342,7 @@ function parsearPeriodoTexto(v: unknown, fechaPago: string | null): string | nul
 
 export async function analizarFilaPago(
   m: Record<string, unknown>,
-  contexto: { confianzas?: Confianzas; operacionesVistas: Set<string> },
+  contexto: { confianzas?: Confianzas; operacionesVistas: Set<string>; cartola?: boolean },
 ): Promise<ResultadoAnalisis> {
   const adv: string[] = [];
   const fechaPago = parsearFecha(m.fecha_pago);
@@ -356,7 +356,8 @@ export async function analizarFilaPago(
     else adv.push(`RUT de origen «${m.rut_origen}» no es válido.`);
   }
   const numeroOperacion = texto(m.numero_operacion);
-  if (numeroOperacion && contexto.operacionesVistas.has(numeroOperacion)) adv.push(`El N° de operación ${numeroOperacion} se repite en el archivo.`);
+  const repetida = numeroOperacion && contexto.operacionesVistas.has(numeroOperacion);
+  if (repetida) adv.push(`El N° de operación ${numeroOperacion} se repite en el archivo.`);
   if (numeroOperacion) contexto.operacionesVistas.add(numeroOperacion);
 
   const nombreOrigen = texto(m.nombre_origen);
@@ -389,17 +390,22 @@ export async function analizarFilaPago(
     return { datos, accion: "requiere_revision", registroExistenteId: null, registroExistente: null, diferencias: [], advertencias: adv, decision: null };
   }
 
-  const similares = await pagosSimilares({ numeroOperacion, monto, fechaPago, nombreOrigen });
+  const exactas = contexto.cartola && numeroOperacion && !repetida
+    ? await pagosCoincidentesConCartola({ numeroOperacion, monto, fechaPago }) : [];
+  const similares = exactas.length ? exactas : await pagosSimilares({ numeroOperacion, monto, fechaPago, nombreOrigen });
   if (similares.length) {
     const s = similares[0];
+    datos.puedeVerificarExistente = exactas.length === 1 && s.estadoVerificacion === "por_verificar";
     return {
       datos,
       accion: "posible_duplicado",
       registroExistenteId: s.id,
       registroExistente: { id: s.id, fecha: s.fechaPago, monto: s.monto, nombre: s.nombreOrigen, operacion: s.numeroOperacion },
       diferencias: [],
-      advertencias: [...adv, `Posible pago ya registrado: #${s.id} ${formatearPesos(s.monto)} del ${s.fechaPago}.`],
-      decision: "omitir",
+      advertencias: [...adv, datos.puedeVerificarExistente
+        ? `La operación, la fecha y el monto coinciden con el pago #${s.id}. Puedes confirmar el dinero en ese registro.`
+        : `Posible pago ya registrado: #${s.id} ${formatearPesos(s.monto)} del ${s.fechaPago}.`],
+      decision: datos.puedeVerificarExistente ? null : "omitir",
     };
   }
 

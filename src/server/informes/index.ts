@@ -511,6 +511,10 @@ export async function generarInforme(codigo: CodigoInforme, p: { periodo?: strin
   const periodo = p.periodo ?? `${hoy().slice(0, 7)}-01`;
   const anio = p.anio ?? Number(hoy().slice(0, 4));
   switch (codigo) {
+    case "reservas": {
+      const { informeReservas } = await import("./escolares");
+      return informeReservas(p.anio);
+    }
     case "recaudacion": {
       if (p.cierre) {
         const [c] = await db.select({ resumen: cierresMes.resumen }).from(cierresMes).where(eq(cierresMes.periodo, periodo));

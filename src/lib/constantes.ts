@@ -141,7 +141,7 @@ export const ACCION_FILA_ETIQUETA: Record<AccionFila, string> = {
 };
 
 /** Decisión que toma el usuario para cada fila. */
-export const DECISIONES_FILA = ["crear", "actualizar", "mantener", "fusionar", "omitir"] as const;
+export const DECISIONES_FILA = ["crear", "actualizar", "mantener", "fusionar", "omitir", "verificar"] as const;
 export type DecisionFila = (typeof DECISIONES_FILA)[number];
 export const DECISION_FILA_ETIQUETA: Record<DecisionFila, string> = {
   crear: "Crear como nuevo",
@@ -149,6 +149,7 @@ export const DECISION_FILA_ETIQUETA: Record<DecisionFila, string> = {
   mantener: "Mantener actual",
   fusionar: "Fusionar",
   omitir: "Omitir",
+  verificar: "Confirmar pago existente",
 };
 
 export const TIPOS_DOCUMENTO = ["voucher", "planilla", "contrato", "certificado", "foto", "factura", "otro"] as const;

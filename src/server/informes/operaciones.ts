@@ -1,37 +1,81 @@
 import "server-only";
 import type { Informe, TipoDato } from "@/lib/informe";
-import { formatearFechaHora, nombreCompleto } from "@/lib/formato";
-import { ESTADO_OPERACION_ETIQUETA } from "@/lib/operaciones";
+import { formatearFecha, formatearFechaHora, formatearPesos, nombreCompleto } from "@/lib/formato";
+import { CAMPOS_COTIZACION, CONTROLES_BUS, ESTADO_OPERACION_ETIQUETA, type TipoPlantillaOperacion } from "@/lib/operaciones";
 import { formatearRut } from "@/lib/rut";
 import { db } from "@/server/db";
 import { leerConfig } from "@/server/configuracion";
 import { entorno } from "@/server/entorno";
 import { listarContratos, listarCotizaciones, listarViajes } from "@/server/modulos/operaciones";
+import { conductores, personas } from "@/server/db/schema";
+import { eq } from "drizzle-orm";
 
 async function encabezado() {
   return { empresa: String(await leerConfig("empresa.nombre")), generadoEn: formatearFechaHora(new Date(), entorno.APP_TIMEZONE) };
 }
 
-export async function generarDocumentoOperacion(tipo: "cotizacion" | "contrato", id: number): Promise<Informe | null> {
+export async function generarDocumentoOperacion(tipo: TipoPlantillaOperacion, id: number): Promise<{ informe: Informe; campos: Record<string, string> } | null> {
   const enc = await encabezado();
-  const columnas = [{ clave: "detalle", titulo: "Detalle y condiciones", ancho: 60 }];
+  const columnas = [{ clave: "campo", titulo: "Campo", ancho: 28 }, { clave: "valor", titulo: "Información", ancho: 65 }];
+  const metadatos = { empresa: enc.empresa, numero: String(id) };
+  const filas = (fuente: [string, string | null | undefined][]) => fuente.filter(([, valor]) => valor).map(([campo, valor]) => ({ campo, valor: valor! }));
+  const datosCliente = (cliente: typeof personas.$inferSelect) => ({
+    cliente: nombreCompleto(cliente), rut_cliente: cliente.rut ? formatearRut(cliente.rut) : "",
+    direccion_cliente: [cliente.direccion, cliente.comuna].filter(Boolean).join(", "),
+  });
   if (tipo === "cotizacion") {
     const [registro] = await listarCotizaciones(db, undefined, id);
     if (!registro) return null;
     const { cotizacion: c, cliente, servicio } = registro;
-    return { ...enc, codigo: tipo, titulo: `Cotización N° ${c.id}`, subtitulo: `${servicio} · ${nombreCompleto(cliente)}`,
-      indicadores: [{ etiqueta: "Fecha de solicitud", valor: c.fechaSolicitud, tipo: "fecha" }, { etiqueta: "Fecha del servicio", valor: c.fechaServicio, tipo: "fecha" },
-        { etiqueta: "Total", valor: c.monto, tipo: "pesos", destacado: true }, { etiqueta: "Estado", valor: ESTADO_OPERACION_ETIQUETA[c.estado] }],
-      columnas, secciones: [{ filas: [{ detalle: c.detalle }] }] };
+    const campos = { ...metadatos, ...datosCliente(cliente), ...(c.datosDocumento ?? {}), servicio, monto: formatearPesos(c.monto),
+      fecha_solicitud: formatearFecha(c.fechaSolicitud), fecha_servicio: formatearFecha(c.fechaServicio), detalle: c.detalle };
+    return { campos, informe: {
+      ...enc, codigo: tipo, titulo: `Cotización de transporte N° ${c.id}`, subtitulo: `${campos.cliente} · ${servicio}`, columnas,
+      indicadores: [{ etiqueta: "Fecha de cotización", valor: c.fechaSolicitud, tipo: "fecha" },
+        { etiqueta: "Fecha del servicio", valor: c.fechaServicio, tipo: "fecha" },
+        { etiqueta: "Valor total", valor: c.monto, tipo: "pesos", destacado: true }],
+      secciones: [
+        { titulo: "Datos del cliente", filas: filas([["RUT", campos.rut_cliente], ["Dirección", campos.direccion_cliente], ["Nombre", campos.cliente]]) },
+        { titulo: "Detalle del servicio", filas: filas(CAMPOS_COTIZACION.map(([clave, etiqueta]) => [etiqueta, c.datosDocumento?.[clave]])) },
+        { titulo: "Descripción y condiciones", filas: [{ campo: "Servicio", valor: c.detalle }] },
+      ].filter((s) => s.filas.length),
+    } };
   }
-  const [registro] = await listarContratos(db, id);
+  if (tipo === "contrato") {
+    const [registro] = await listarContratos(db, id);
+    if (!registro) return null;
+    const { contrato: c, cliente, servicio } = registro;
+    const campos = { ...metadatos, ...datosCliente(cliente), titulo: c.titulo, servicio, monto: formatearPesos(c.monto),
+      fecha_inicio: formatearFecha(c.fechaInicio), fecha_vencimiento: formatearFecha(c.fechaVencimiento), detalle: c.detalle };
+    return { campos, informe: {
+      ...enc, codigo: tipo, titulo: `Borrador de contrato N° ${c.id}`, subtitulo: c.titulo, columnas,
+      secciones: [{ titulo: "Partes y vigencia", filas: filas([["Cliente", campos.cliente], ["RUT", campos.rut_cliente], ["Dirección", campos.direccion_cliente],
+        ["Servicio", campos.servicio], ["Inicio", campos.fecha_inicio], ["Vencimiento", campos.fecha_vencimiento], ["Monto", campos.monto]]) },
+      { titulo: "Condiciones", filas: [{ campo: "Detalle", valor: c.detalle }] }],
+      notas: ["Firma empresa: ____________________", "Firma cliente: ____________________"],
+    } };
+  }
+  const [registro] = await listarViajes(db, undefined, id);
   if (!registro) return null;
-  const { contrato: c, cliente, servicio } = registro;
-  return { ...enc, codigo: tipo, titulo: `Borrador de contrato N° ${c.id}`, subtitulo: `${c.titulo} · ${servicio}`,
-    indicadores: [{ etiqueta: "Cliente", valor: nombreCompleto(cliente) }, { etiqueta: "RUT", valor: cliente.rut ? formatearRut(cliente.rut) : null },
-      { etiqueta: "Inicio", valor: c.fechaInicio, tipo: "fecha" }, { etiqueta: "Vencimiento", valor: c.fechaVencimiento, tipo: "fecha" },
-      { etiqueta: "Monto", valor: c.monto, tipo: "pesos", destacado: true }],
-    columnas, secciones: [{ filas: [{ detalle: c.detalle }] }], notas: ["Firma empresa: ____________________", "Firma cliente: ____________________"] };
+  const { viaje, cliente, servicio, bus, patente } = registro;
+  const [persona] = viaje.conductorId ? await db.select({ nombres: personas.nombres, apellidos: personas.apellidos, licencia: conductores.claseLicencia })
+    .from(conductores).innerJoin(personas, eq(conductores.personaId, personas.id)).where(eq(conductores.id, viaje.conductorId)) : [];
+  const campos = { ...metadatos, ...datosCliente(cliente), servicio, monto: formatearPesos(viaje.monto),
+    detalle: viaje.detalle, fecha: formatearFecha(viaje.fecha), bus: bus ? String(bus) : "", patente: patente ?? "", conductor: persona ? nombreCompleto(persona) : "" };
+  const vehiculo = filas([["Fecha", campos.fecha], ["Bus", campos.bus], ["Patente", campos.patente], ["Conductor", campos.conductor], ["Licencia", persona?.licencia]]);
+  if (tipo === "viaje") return { campos, informe: {
+    ...enc, codigo: tipo, titulo: `Planilla de viaje N° ${id}`, subtitulo: servicio, columnas,
+    secciones: [{ titulo: "Asignación", filas: [...vehiculo, ...filas([["Cliente", campos.cliente], ["Recorrido", viaje.detalle],
+      ["Estado", ESTADO_OPERACION_ETIQUETA[viaje.estado]], ["Documentación", viaje.documentacionLista ? "Lista" : "Pendiente"]])] },
+    { titulo: "Registro de jornada", filas: ["Hora de salida", "Hora de regreso", "Kilometraje inicial", "Kilometraje final", "Observaciones"].map((campo) => ({ campo, valor: null })) }],
+  } };
+  return { campos, informe: {
+    ...enc, codigo: tipo, titulo: `Check-list de bus · Viaje N° ${id}`,
+    subtitulo: [campos.fecha, campos.bus && `Bus ${campos.bus}`, campos.patente, campos.conductor].filter(Boolean).join(" · "),
+    columnas: [{ clave: "control", titulo: "Control" }, { clave: "conforme", titulo: "Conforme" }, { clave: "pendiente", titulo: "Pendiente" }, { clave: "observacion", titulo: "Observaciones" }],
+    secciones: CONTROLES_BUS.map(([titulo, controles]) => ({ titulo, filas: controles.map((control) => ({ control })) })),
+    notas: ["Hora: __________    Encargado: ____________________    Próxima revisión: __________", "Firma: ____________________"],
+  } };
 }
 
 const columnasBase = [{ clave: "cliente", titulo: "Cliente" }, { clave: "servicio", titulo: "Servicio" }, { clave: "monto", titulo: "Monto", tipo: "pesos" as TipoDato }];

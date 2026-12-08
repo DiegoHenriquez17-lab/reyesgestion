@@ -1,5 +1,17 @@
 export const MONTO_RESERVA = 30_000;
 
+export function indicaReservaPendiente(texto: string, anio: number) {
+  const nota = texto.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  const temporadas = nota.match(/\b20\d{2}\b/g);
+  if (temporadas && temporadas.some((temporada) => Number(temporada) !== anio)) return false;
+  if (/\b(?:no requiere reserva|reserva (?:pagada|abonada|recibida|cancelada|saldada)|sin reserva pendiente|no (?:tiene|hay) reserva pendiente)\b/.test(nota)) return false;
+  return /\breserva\b.{0,45}\b(?:pendiente|sin pagar|no pagad[ao]|por pagar|por abonar|adeuda)\b|\b(?:pendiente|falta|adeuda|debe)\b.{0,35}\breserva\b/.test(nota);
+}
+
+export function observacionReservaPendiente(anio: number, ...observaciones: (string | null)[]) {
+  return observaciones.flatMap((nota) => nota?.split(/[\n;]+/) ?? []).find((nota) => indicaReservaPendiente(nota, anio))?.trim() ?? null;
+}
+
 /** Marzo de la temporada en curso o de la próxima si marzo ya pasó. */
 export function periodoDeReserva(fecha: string) {
   const anio = Number(fecha.slice(0, 4));
