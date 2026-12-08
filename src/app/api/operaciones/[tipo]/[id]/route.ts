@@ -1,8 +1,7 @@
 import { obtenerUsuarioActual } from "@/server/auth/sesion";
-import { generarDocumentoOperacion } from "@/server/informes/operaciones";
-import { informeAExcel, informeAPdf } from "@/server/informes/exportar";
+import { documentoOperacionAPdf, generarDocumentoOperacion } from "@/server/informes/operaciones";
+import { informeAExcel } from "@/server/informes/exportar";
 import { documentoWordOperacion } from "@/server/modulos/plantillas-operacion";
-import { readFile } from "node:fs/promises";
 
 export async function GET(request: Request, { params }: { params: Promise<{ tipo: string; id: string }> }) {
   if (!await obtenerUsuarioActual()) return new Response("No autorizado", { status: 401 });
@@ -17,8 +16,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ tipo
   const contenido = formato === "docx"
     ? await documentoWordOperacion(tipo, documento.campos)
     : formato === "xlsx" ? await informeAExcel(documento.informe)
-    : informeAPdf(documento.informe, { vertical: true, cuadricula: tipo === "checklist",
-      logo: tipo === "cotizacion" ? await readFile("public/reyes-logo.png") : undefined });
+    : await documentoOperacionAPdf(documento.informe, tipo);
   if (!contenido) return new Response("Carga primero la plantilla Word en Operaciones.", { status: 404 });
   const [extension, mime] = formato === "docx" ? ["docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"]
     : formato === "xlsx" ? ["xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"] : ["pdf", "application/pdf"];

@@ -1,7 +1,7 @@
 import { FilasPaginadas } from "@/components/ui/filas-paginadas";
 import Link from "next/link";
 import { asc, isNull } from "drizzle-orm";
-import { BotonAccion } from "@/components/ui/acciones";
+import { AccionConMotivo, BotonAccion } from "@/components/ui/acciones";
 import { EncabezadoPagina, Insignia, Tarjeta } from "@/components/ui/basicos";
 import { AreaTexto, BotonEnviar, Campo, Casilla, Formulario, Selector } from "@/components/ui/formularios";
 import { LecturaAdjunto } from "@/components/ui/lectura-adjunto";
@@ -16,7 +16,9 @@ import { listarBuses, listarServicios } from "@/server/modulos/catalogos";
 import { listarConductores } from "@/server/modulos/flota";
 import { listarContratos, listarCotizaciones, listarViajes } from "@/server/modulos/operaciones";
 import { listarAdjuntosOperacion, listarPlantillasOperacion } from "@/server/modulos/plantillas-operacion";
-import { accionAdjuntoOperacion, accionContrato, accionCotizacion, accionLeerContrato, accionPlantillaOperacion, accionProgramarCotizacion, accionViaje } from "./acciones";
+import { correoHabilitado } from "@/server/correo";
+import { randomUUID } from "node:crypto";
+import { accionAdjuntoOperacion, accionContrato, accionCotizacion, accionEnviarOperacion, accionLeerContrato, accionPlantillaOperacion, accionProgramarCotizacion, accionViaje } from "./acciones";
 
 export const metadata = { title: "Operaciones" };
 
@@ -107,6 +109,14 @@ function EnlacesDocumento({ tipo, id, word }: { tipo: TipoPlantillaOperacion; id
   </>;
 }
 
+function EnviarDocumento({ tipo, id, email }: { tipo: "cotizacion" | "contrato"; id: number; email: string | null }) {
+  return <AccionConMotivo accion={accionEnviarOperacion.bind(null, tipo, id, randomUUID())}
+    texto="Enviar por correo" titulo={tipo === "cotizacion" ? "Enviar cotización PDF" : "Enviar borrador de contrato PDF"}
+    textoConfirmar="Enviar PDF" requiereMotivo={false}>
+    <Campo etiqueta="Correo del destinatario" nombre="destino" type="email" defaultValue={email ?? ""} maxLength={254} required />
+  </AccionConMotivo>;
+}
+
 type Adjunto = Awaited<ReturnType<typeof listarAdjuntosOperacion>>[number];
 
 function Adjuntos({ envios, editable, tipo, id }: { envios: Adjunto[]; editable: boolean; tipo: "cotizacion" | "viaje" | "contrato"; id: number }) {
@@ -124,6 +134,7 @@ function Adjuntos({ envios, editable, tipo, id }: { envios: Adjunto[]; editable:
 export default async function PaginaOperaciones() {
   const usuario = await requerirUsuario();
   const editable = usuario.rol !== "consulta";
+  const puedeEnviar = editable && correoHabilitado();
   const [cs, vs, contratos, clientes, servicios, buses, conductores, plantillas, adjuntos] = await Promise.all([
     listarCotizaciones(), listarViajes(), listarContratos(),
     editable ? db.select({ id: personas.id, nombres: personas.nombres, apellidos: personas.apellidos, rut: personas.rut }).from(personas)
@@ -148,6 +159,7 @@ export default async function PaginaOperaciones() {
   const puedeCrear = editable && opciones.clientes.length > 0 && opciones.servicios.some((s) => s.activo);
   return <div className="space-y-5">
     <EncabezadoPagina titulo="Operaciones" descripcion="Cotizaciones, viajes y contratos vinculados a clientes y servicios." />
+    {usuario.rol === "admin" && !puedeEnviar && <p className="text-sm text-slate-600">Configura Brevo en Render para enviar cotizaciones y contratos por correo.</p>}
     <nav aria-label="Secciones de operaciones" className="flex flex-wrap gap-4 text-sm">
       <a href="#cotizaciones" className="enlace">Cotizaciones</a><a href="#viajes" className="enlace">Viajes</a><a href="#contratos" className="enlace">Contratos</a>
       {usuario.rol === "admin" && <a href="#plantillas" className="enlace">Plantillas</a>}
@@ -163,6 +175,7 @@ export default async function PaginaOperaciones() {
           {viajeId && <a href={`#viaje-${viajeId}`} className="enlace">Ver viaje</a>}
           {!viajeId && editable && c.estado === "aceptada" && <BotonAccion accion={accionProgramarCotizacion.bind(null, c.id)} variante="secundario">Programar viaje</BotonAccion>}
         </div>
+        {puedeEnviar && <EnviarDocumento tipo="cotizacion" id={c.id} email={cliente.email} />}
         <Adjuntos editable={editable} tipo="cotizacion" id={c.id} envios={porOperacion.get(`adjunto_cotizacion-${c.id}`) ?? []} />
         {editable && <Edicion titulo="Editar cotización"><FormularioCotizacion opciones={opciones} cotizacion={c} hoyLocal={hoyLocal} /></Edicion>}
       </li>)} />
@@ -191,6 +204,7 @@ export default async function PaginaOperaciones() {
         <div className="flex flex-wrap gap-3"><EnlacesDocumento tipo="contrato" id={c.id} word={word.has("contrato")} />
           {c.documentoId && <a href={`/api/documentos/${c.documentoId}`} target="_blank" className="enlace">Abrir adjunto</a>}
         </div>
+        {puedeEnviar && <EnviarDocumento tipo="contrato" id={c.id} email={cliente.email} />}
         <Adjuntos editable={editable} tipo="contrato" id={c.id} envios={porOperacion.get(`adjunto_contrato-${c.id}`) ?? []} />
         {editable && <Edicion titulo="Editar contrato"><FormularioContrato opciones={opciones} contrato={c} /></Edicion>}
       </li>)} />

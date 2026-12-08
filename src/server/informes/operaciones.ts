@@ -9,6 +9,13 @@ import { entorno } from "@/server/entorno";
 import { listarContratos, listarCotizaciones, listarViajes } from "@/server/modulos/operaciones";
 import { conductores, personas } from "@/server/db/schema";
 import { eq } from "drizzle-orm";
+import { readFile } from "node:fs/promises";
+import { informeAPdf } from "./exportar";
+
+export async function documentoOperacionAPdf(informe: Informe, tipo: TipoPlantillaOperacion) {
+  return informeAPdf(informe, { vertical: true, cuadricula: tipo === "checklist",
+    logo: tipo === "cotizacion" ? await readFile("public/reyes-logo.png") : undefined });
+}
 
 async function encabezado() {
   return { empresa: String(await leerConfig("empresa.nombre")), generadoEn: formatearFechaHora(new Date(), entorno.APP_TIMEZONE) };

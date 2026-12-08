@@ -6,8 +6,42 @@ import { guardarContrato, guardarCotizacion, guardarViaje, programarCotizacion }
 import { proponerDocumento } from "@/server/importacion/documento";
 import { ErrorNegocio } from "@/server/errores";
 import { guardarAdjuntoOperacion, guardarPlantillaOperacion } from "@/server/modulos/plantillas-operacion";
+import { auditar } from "@/server/auditoria";
+import { db } from "@/server/db";
+import { correoHabilitado, enviarCorreoDocumento } from "@/server/correo";
+import { documentoOperacionAPdf, generarDocumentoOperacion } from "@/server/informes/operaciones";
 
 const revalidar = ["/operaciones", "/alertas", "/informes", "/"];
+
+export async function accionEnviarOperacion(tipo: "cotizacion" | "contrato", id: number, solicitud: string, _: unknown, fd: FormData) {
+  return ejecutarAccion(async (ctx) => {
+    if (!correoHabilitado()) throw new ErrorNegocio("El envío de correos se habilita al configurar Brevo en Render.");
+    if ((tipo !== "cotizacion" && tipo !== "contrato") || !Number.isInteger(id) || id < 1 || id > 2147483647) {
+      throw new ErrorNegocio("Documento inválido.");
+    }
+    const documento = await generarDocumentoOperacion(tipo, id);
+    if (!documento) throw new ErrorNegocio("El documento ya no está disponible.");
+    const destino = String(fd.get("destino") ?? "").trim();
+    const nombre = tipo === "cotizacion" ? "cotización" : "borrador de contrato";
+    const asunto = documento.informe.titulo;
+    const idBrevo = await enviarCorreoDocumento({
+      destino, empresa: documento.informe.empresa,
+      asunto: `${asunto} · ${documento.informe.empresa}`,
+      mensaje: `Hola,\n\nAdjuntamos el documento solicitado (${nombre} N° ${id}). Si tienes alguna duda, puedes responder a este correo.\n\nSaludos,\n${documento.informe.empresa}`,
+      nombreArchivo: `${tipo}-${id}.pdf`,
+      pdf: await documentoOperacionAPdf(documento.informe, tipo), solicitud,
+    });
+    try {
+      await auditar(db, ctx, { accion: "enviar_correo", entidad: tipo, entidadId: id,
+        resumen: `${asunto} enviado a ${destino}`, despues: { destinatario: destino, idBrevo } });
+    } catch {
+      console.error("Brevo aceptó un correo de Operaciones y no se pudo guardar su auditoría.", { tipo, id });
+      return { auditado: false };
+    }
+    return { auditado: true };
+  }, { revalidar: ["/operaciones", "/auditoria"], alertas: false, mensaje: ({ auditado }) =>
+    auditado ? "Brevo aceptó el correo para envío." : "Brevo aceptó el correo. El registro está en el historial de Brevo." });
+}
 
 export async function accionPlantillaOperacion(_: unknown, fd: FormData) {
   return ejecutarAccion(async (ctx) => {
