@@ -28,7 +28,7 @@ export function FormularioGeneral({ valores }: { valores: Valores }) {
       <div>
         <p className="etiqueta">Meses en que se cobra mensualidad</p>
         <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-          {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
+          {Array.from({ length: 9 }, (_, i) => i + 3).map((m) => (
             <label key={m} className="flex items-center gap-1.5 text-sm">
               <input type="checkbox" name="meses" value={m} defaultChecked={valores.meses.includes(m)} className="size-4" />
               {nombreMes(m)}

@@ -55,7 +55,7 @@ export default async function PaginaMensualidades({ searchParams }: { searchPara
         </div>
       )}
 
-      {puedeEditar && faltantes.length > 0 && (
+      {puedeEditar && !cerrados.length && faltantes.length > 0 && (
         <div className="tarjeta mb-4 flex flex-wrap items-center justify-between gap-3 border-amber-200 bg-amber-50 p-4">
           <div>
             <p className="font-semibold text-amber-900">{faltantes.length} alumno(s) activo(s) sin mensualidad en {formatearPeriodo(periodo)}</p>
@@ -131,6 +131,7 @@ export default async function PaginaMensualidades({ searchParams }: { searchPara
                   <td className="whitespace-nowrap">{formatearFecha(m.fechaVencimiento)}</td>
                   <td>
                     <EstadoMensualidadInsignia estado={m.estado} vencida={m.fechaVencimiento < hoyStr} />
+                    {m.abonoHistorico > 0 && <small className="block">Pago histórico</small>}
                   </td>
                   {puedeEditar && (
                     <td className="text-right">

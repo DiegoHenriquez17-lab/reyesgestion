@@ -5,6 +5,7 @@ import { alumnoResponsables, alumnos, buses, conductores, pagos, personaAlias, p
 import { normalizarTexto } from "@/lib/texto";
 import { normalizarRut } from "@/lib/rut";
 import { parsearMonto } from "@/lib/formato";
+import { busesConAlumnosActivos } from "./catalogos";
 
 export type ResultadoBusqueda = {
   personas: {
@@ -40,10 +41,11 @@ export async function buscarTodo(texto: string, limite = 12): Promise<ResultadoB
       apellidos: personas.apellidos,
       rut: personas.rut,
       telefono: personas.telefono,
-      conductor: sql<boolean>`exists (select 1 from ${conductores} c where c.persona_id = ${personas.id})`,
+      conductor: sql<boolean>`${conductores.id} is not null`,
       similitud,
     })
     .from(personas)
+    .leftJoin(conductores, eq(conductores.personaId, personas.id))
     .where(
       and(
         isNull(personas.eliminadoEn),
@@ -79,7 +81,7 @@ export async function buscarTodo(texto: string, limite = 12): Promise<ResultadoB
         .from(alumnoResponsables)
         .innerJoin(alumnos, eq(alumnos.id, alumnoResponsables.alumnoId))
         .innerJoin(personas, eq(personas.id, alumnos.personaId))
-        .where(inArray(alumnoResponsables.personaId, ids))
+        .where(and(inArray(alumnoResponsables.personaId, ids), isNull(alumnos.eliminadoEn), isNull(personas.eliminadoEn)))
     : [];
 
   const resultadoPersonas = filasPersonas.map((p) => {
@@ -104,20 +106,14 @@ export async function buscarTodo(texto: string, limite = 12): Promise<ResultadoB
   });
 
   const textoBus = texto.trim().replace(/^bus\s*/i, "");
-  const filasBuses = await db
-    .select({
-      id: buses.id,
-      numero: buses.numero,
-      patente: buses.patente,
-      totalAlumnos: sql<number>`(select count(*) from ${alumnos} a where a.bus_id = ${buses.id} and a.eliminado_en is null and a.estado = 'activo')::int`,
-    })
-    .from(buses)
+  const filasBuses = await busesConAlumnosActivos()
     .where(
       and(
         isNull(buses.eliminadoEn),
         or(eq(buses.numero, textoBus), sql`upper(coalesce(${buses.patente}, '')) like ${"%" + textoBus.toUpperCase().replace(/[^A-Z0-9]/g, "") + "%"}`),
       ),
     )
+    .orderBy(desc(eq(buses.numero, textoBus)), buses.numero)
     .limit(5);
 
   const monto = parsearMonto(texto);
@@ -143,5 +139,7 @@ export async function buscarTodo(texto: string, limite = 12): Promise<ResultadoB
     .orderBy(desc(pagos.fechaPago))
     .limit(8);
 
-  return { personas: resultadoPersonas, buses: filasBuses.filter((b) => b.patente || b.numero === textoBus), pagos: filasPagos };
+  const busesEncontrados = filasBuses.filter(({ bus }) => bus.patente || bus.numero === textoBus)
+    .map(({ bus, totalAlumnos }) => ({ id: bus.id, numero: bus.numero, patente: bus.patente, totalAlumnos }));
+  return { personas: resultadoPersonas, buses: busesEncontrados, pagos: filasPagos };
 }

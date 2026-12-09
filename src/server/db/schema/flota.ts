@@ -12,6 +12,7 @@ export const buses = pgTable(
     /** Número interno con que la empresa identifica el bus (ej: "16"). */
     numero: text().notNull(),
     patente: text(),
+    conductorNomina: text(),
     descripcion: text(),
     capacidad: integer(),
     activo: boolean().notNull().default(true),

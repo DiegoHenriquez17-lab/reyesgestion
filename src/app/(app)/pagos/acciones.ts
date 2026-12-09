@@ -12,7 +12,8 @@ import { eq } from "drizzle-orm";
 import { formDataAObjeto } from "@/lib/validaciones";
 import { parsearMonto } from "@/lib/formato";
 import type { ResultadoAccion } from "@/lib/utils";
-import { MONTO_RESERVA, periodoDeReserva } from "@/lib/reservas";
+import { notaDelAbonoPendiente, periodoDeReserva } from "@/lib/reservas";
+import { editarAbono, programarReserva, revisarReserva } from "@/server/modulos/acuerdos-reserva";
 import { hoy } from "@/server/fechas";
 import { ErrorNegocio } from "@/server/errores";
 import { auditar, bloquearCobranza } from "@/server/auditoria";
@@ -94,16 +95,25 @@ export async function accionRegistrarReserva(alumnoId: number, periodo: string, 
       throw new ErrorNegocio("El comprobante debe ser una foto o un PDF.");
     }
     return db.transaction(async (tx) => {
-      const pago = await registrarPago(ctx, {
-        datos: { ...datos, alumnoId, monto: MONTO_RESERVA, verificado: true },
+      const actual = await revisarReserva(tx, alumnoId, periodo, String(fd.get("revision")));
+      if (fd.get("tipo") === "acuerdo") {
+        await programarReserva(tx, ctx, alumnoId, periodo, actual, { fecha: String(fd.get("fechaAcordada") ?? ""),
+          monto: Number(fd.get("monto")), observaciones: String(fd.get("observaciones") ?? ""), motivo: String(fd.get("motivo") ?? "") });
+        return;
+      }
+      if (notaDelAbonoPendiente(String(datos.observaciones ?? ""), Number(periodo.slice(0,4)))) throw new ErrorNegocio("La observación indica que el dinero está pendiente. Usa «Pagará en otra fecha» o corrige la observación para confirmar el abono.");
+      if (fd.get("tipo") !== "abono") throw new ErrorNegocio("Elige el tipo de reserva.");
+      if (adjunto && actual.pago?.documentoId) throw new ErrorNegocio("Esta reserva ya tiene un comprobante.");
+      const pago = actual.pago ? await editarAbono(tx, ctx, actual.pago, datos, String(fd.get("motivo") ?? "")) : await registrarPago(ctx, {
+        datos: { ...datos, alumnoId, verificado: true },
         origen: adjunto ? "voucher" : "manual",
       }, tx);
-      const reserva = await convertirPagoEnReserva(ctx, pago.id, periodo, tx);
+      if (!actual.pago) await convertirPagoEnReserva(ctx, pago.id, periodo, tx);
       if (adjunto) {
         const { documento } = await guardarArchivo(adjunto, { tipo: "voucher", usuarioId: ctx.usuarioId, entidadTipo: "pago", entidadId: pago.id }, tx);
         await tx.update(pagos).set({ documentoId: documento.id }).where(eq(pagos.id, pago.id));
       }
-      return reserva;
+      return;
     });
   }, { revalidar: [`/alumnos/${alumnoId}`, "/pagos", "/mensualidades", "/alertas", "/"] });
   if (r.ok) redirect(`/alumnos/${alumnoId}?reserva=1`);
@@ -115,7 +125,7 @@ export async function accionReservaDesdePago(pagoId: number, _: unknown, fd: For
     await bloquearCobranza(tx);
     const [pago] = await tx.select().from(pagos).where(eq(pagos.id, pagoId));
     const alumnoId = Number(fd.get("alumnoId"));
-    if (!pago || pago.anuladoEn || pago.reservaPeriodo || pago.monto !== MONTO_RESERVA || pago.montoAplicado || pago.estadoVerificacion !== "verificado") {
+    if (!pago || pago.anuladoEn || pago.reservaPeriodo || pago.montoAplicado || pago.estadoVerificacion !== "verificado") {
       throw new ErrorNegocio("Este pago ya no cumple los requisitos para registrarse como reserva.");
     }
     if (!pago.alumnoId) {

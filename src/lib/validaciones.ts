@@ -112,6 +112,7 @@ export const esquemaPago = z.object({
 export type DatosPago = z.infer<typeof esquemaPago>;
 
 export const esquemaBus = z.object({
+  conductorNomina: z.string().trim().max(120).optional(),
   numero: z.string().trim().min(1, "Indica el número del bus").max(20),
   patente: z
     .string()

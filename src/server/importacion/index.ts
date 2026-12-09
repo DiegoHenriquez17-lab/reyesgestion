@@ -518,7 +518,7 @@ export async function obtenerImportacion(id: number) {
   const imp = await db.query.importaciones.findFirst({ where: (i, { eq }) => eq(i.id, id) });
   if (!imp) return null;
   const filas = await db.select().from(importacionFilas).where(eq(importacionFilas.importacionId, id)).orderBy(asc(importacionFilas.numeroFila));
-  const documento = imp.documentoId ? await db.query.documentos.findFirst({ where: (d, { eq }) => eq(d.id, imp.documentoId!) }) : null;
+  const documento = imp.documentoId ? await db.query.documentos.findFirst({ where: (d, { and, eq, isNull }) => and(eq(d.id, imp.documentoId!), isNull(d.eliminadoEn)) }) : null;
   return { importacion: imp, filas, documento };
 }
 

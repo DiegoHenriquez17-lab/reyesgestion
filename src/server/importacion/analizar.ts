@@ -422,12 +422,16 @@ export async function analizarFilaPago(
       .orderBy(desc(sim))
       .limit(1);
     if (al) {
-      const lista = await sugerirConciliacion({ monto, montoAplicado: 0, nombreOrigen, rutOrigen, pagadorId: null, alumnoId: al.id });
+      const lista = await sugerirConciliacion({ monto, montoAplicado: 0, nombreOrigen, rutOrigen, observaciones: texto(datos.observaciones), pagadorId: null, alumnoId: al.id });
       sugerencia = lista.find((s) => s.alumnoId === al.id) ?? null;
       if (sugerencia) sugerencia.razones.unshift(`El documento indica el alumno «${datos.alumnoTexto}»`);
     }
-  } else {
-    sugerencia = (await sugerirConciliacion({ monto, montoAplicado: 0, nombreOrigen, rutOrigen, pagadorId: null, alumnoId: null }))[0] ?? null;
+  }
+  if (!sugerencia) {
+    const candidatas = await sugerirConciliacion({ monto, montoAplicado: 0, nombreOrigen, rutOrigen, observaciones: texto(datos.observaciones), pagadorId: null, alumnoId: null });
+    if (candidatas.length > 1 && candidatas[0].puntaje === candidatas[1].puntaje) {
+      adv.push("Hay varios alumnos con la misma coincidencia. Revisa el RUT, el comentario y el apoderado antes de asignar.");
+    } else sugerencia = candidatas[0] ?? null;
   }
   // Si el documento indica el mes, se prioriza esa mensualidad
   if (sugerencia && datos.periodo) {

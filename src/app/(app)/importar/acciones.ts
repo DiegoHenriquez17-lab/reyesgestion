@@ -74,7 +74,7 @@ export async function accionDecidirTodas(id: number, _: unknown, fd: FormData) {
 
 export async function accionAplicar(id: number) {
   return ejecutarAccion((ctx) => aplicarImportacion(ctx, id), {
-    revalidar: ["/", "/alumnos", "/pagos", "/flota", `/importar/${id}`],
+    revalidar: ["/", "/alumnos", "/buses", "/buscar", "/pagos", "/flota", `/importar/${id}`],
     mensaje: (c) =>
       `Listo: ${c.aplicadas} guardado(s), ${c.omitidas} omitido(s)` +
       (c.errores ? `, ${c.errores} con error (revísalos abajo)` : "") +

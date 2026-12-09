@@ -116,7 +116,8 @@ async function detalleRecaudacion(periodo: string, tx: DbOTx = db) {
       titular: titularSql,
       monto: mensualidades.monto,
       estado: mensualidades.estado,
-      recaudado: sql<number>`coalesce(sum(${pagoAplicaciones.monto}) filter (where ${pagos.estadoVerificacion} = 'verificado'), 0)::int`,
+      historico: mensualidades.abonoHistorico,
+      recaudado: sql<number>`${mensualidades.abonoHistorico} + coalesce(sum(${pagoAplicaciones.monto}) filter (where ${pagos.estadoVerificacion} = 'verificado'), 0)::int`,
       porVerificar: sql<number>`coalesce(sum(${pagoAplicaciones.monto}) filter (where ${pagos.estadoVerificacion} = 'por_verificar'), 0)::int`,
       fechas: sql<string | null>`string_agg(distinct to_char(${pagos.fechaPago}, 'DD/MM'), ', ')`,
     })
@@ -126,7 +127,7 @@ async function detalleRecaudacion(periodo: string, tx: DbOTx = db) {
     .leftJoin(buses, eq(buses.id, alumnos.busId))
     .leftJoin(servicios, eq(servicios.id, alumnos.servicioId))
     .leftJoin(pagoAplicaciones, eq(pagoAplicaciones.mensualidadId, mensualidades.id))
-    .leftJoin(pagos, eq(pagos.id, pagoAplicaciones.pagoId))
+    .leftJoin(pagos, and(eq(pagos.id, pagoAplicaciones.pagoId), isNull(pagos.anuladoEn)))
     .where(and(eq(mensualidades.periodo, periodo), ne(mensualidades.estado, "anulada")))
     .groupBy(mensualidades.id, alumnos.id, personas.id, buses.id, servicios.id)
     .orderBy(personas.apellidos, personas.nombres);
@@ -152,7 +153,7 @@ export async function informeRecaudacion(periodo: string, tx: DbOTx = db, resume
       recaudado: f.recaudado,
       porVerificar: f.porVerificar,
       pendiente: ["condonada", "no_recuperable"].includes(f.estado) ? 0 : Math.max(0, f.monto - f.recaudado - f.porVerificar),
-      estado: etiquetaEstadoFila(f),
+      estado: f.historico > 0 && f.estado === "pagada" ? "Pagado histórico" : etiquetaEstadoFila(f),
       fechas: f.fechas,
     }));
     return {
@@ -374,16 +375,19 @@ async function recaudadoPorMesYBus(anio: number) {
     .groupBy(mensualidades.periodo, buses.numero);
 }
 
+const recaudadoCuota = sql<number>`${mensualidades.abonoHistorico} + coalesce((
+  select sum(ap.monto) from ${pagoAplicaciones} ap join ${pagos} p on p.id = ap.pago_id
+  where ap.mensualidad_id = ${mensualidades.id} and p.anulado_en is null and p.estado_verificacion = 'verificado'
+), 0)`;
+
 async function recaudadoVerificadoPorMesYBus(anio: number) {
   return db
     .select({
       periodo: sql<string>`${mensualidades.periodo}::text`,
       busNumero: buses.numero,
-      recaudado: sql<number>`coalesce(sum(${pagoAplicaciones.monto}), 0)::int`,
+      recaudado: sql<number>`sum(${recaudadoCuota})::int`,
     })
-    .from(pagoAplicaciones)
-    .innerJoin(pagos, and(eq(pagos.id, pagoAplicaciones.pagoId), eq(pagos.estadoVerificacion, "verificado")))
-    .innerJoin(mensualidades, eq(mensualidades.id, pagoAplicaciones.mensualidadId))
+    .from(mensualidades)
     .innerJoin(alumnos, eq(alumnos.id, mensualidades.alumnoId))
     .leftJoin(buses, eq(buses.id, alumnos.busId))
     .where(sql`extract(year from ${mensualidades.periodo}) = ${anio}`)
@@ -575,10 +579,8 @@ export async function tendenciaRecaudacion(meses = 6) {
       .where(and(enRango, ne(mensualidades.estado, "anulada")))
       .groupBy(mensualidades.periodo),
     db
-      .select({ periodo: sql<string>`${mensualidades.periodo}::text`, total: sql<number>`sum(${pagoAplicaciones.monto})::int` })
-      .from(pagoAplicaciones)
-      .innerJoin(pagos, and(eq(pagos.id, pagoAplicaciones.pagoId), eq(pagos.estadoVerificacion, "verificado")))
-      .innerJoin(mensualidades, eq(mensualidades.id, pagoAplicaciones.mensualidadId))
+      .select({ periodo: sql<string>`${mensualidades.periodo}::text`, total: sql<number>`sum(${recaudadoCuota})::int` })
+      .from(mensualidades)
       .where(and(enRango, ne(mensualidades.estado, "anulada")))
       .groupBy(mensualidades.periodo),
   ]);

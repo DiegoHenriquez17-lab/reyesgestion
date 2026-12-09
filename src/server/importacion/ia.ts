@@ -34,7 +34,7 @@ const CAMPOS_DOCUMENTOS = {
 type DestinoLectura = DestinoImportacion | keyof typeof CAMPOS_DOCUMENTOS;
 const instrucciones: Record<DestinoLectura, string> = {
   alumnos: "Extrae una fila por cada alumno y vincula los datos del apoderado de esa misma fila. Un apoderado puede aparecer con distintos alumnos. Separa el RUT y los datos de contacto del apoderado de los del alumno. Deja como null los datos ausentes o ilegibles.",
-  pagos: "Extrae los pagos y transferencias explícitos en el documento.",
+  pagos: "Extrae solo pagos o transferencias documentados. Transcribe el RUT y nombre del emisor, alumno y comentario de la transferencia si están escritos. La temporada de mensualidades va de marzo a noviembre; de diciembre a febrero se gestionan reservas para marzo. Un compromiso futuro o una nota pendiente no acredita dinero recibido. No infieras mes, monto ni identidad.",
   conductores: "Extrae los conductores y los datos explícitos de su licencia. Transcribe el vencimiento de la licencia, separado de otras fechas.",
   documento_flota: "Extrae un registro por cada documento de flota explícito. Distingue las fechas de emisión y vencimiento.",
   contrato: "Extrae un registro por contrato explícito. Distingue inicio, firma y vencimiento. El monto corresponde al total solo si se indica explícitamente.",

@@ -16,7 +16,7 @@ export async function accionGuardarGeneral(_: unknown, fd: FormData) {
     async (ctx) => {
       const dia = Number(fd.get("dia_vencimiento"));
       if (!Number.isInteger(dia) || dia < 1 || dia > 31) throw new ErrorNegocio("El día de vencimiento debe estar entre 1 y 31.");
-      const meses = fd.getAll("meses").map(Number).filter((m) => m >= 1 && m <= 12);
+      const meses = fd.getAll("meses").map(Number).filter((m) => m >= 3 && m <= 11);
       if (meses.length === 0) throw new ErrorNegocio("Selecciona al menos un mes de cobro.");
       const coincidencia = Number(fd.get("coincidencia"));
       if (!(coincidencia > 0 && coincidencia <= 1)) throw new ErrorNegocio("La coincidencia mínima debe estar entre 0,1 y 1.");

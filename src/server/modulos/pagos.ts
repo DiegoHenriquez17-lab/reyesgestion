@@ -1,11 +1,10 @@
 import "server-only";
 import { and, desc, eq, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { db, type DbOTx } from "@/server/db";
-import { alumnos, mensualidades, pagoAplicaciones, pagos, personas } from "@/server/db/schema";
+import { acuerdosReserva, alumnos, mensualidades, pagoAplicaciones, pagos, personas } from "@/server/db/schema";
 import { auditar, bloquearCobranza, exigirMotivoSiCerrado, type Contexto } from "@/server/auditoria";
 import { esFechaIso, fechaVencimiento, finDeMes, inicioDeMes } from "@/lib/fechas";
 import { rangoPagina, REGISTROS_POR_PAGINA } from "@/lib/paginacion";
-import { MONTO_RESERVA } from "@/lib/reservas";
 import { leerConfig } from "@/server/configuracion";
 import { ErrorNegocio } from "@/server/errores";
 import { esquemaPago } from "@/lib/validaciones";
@@ -221,8 +220,8 @@ export async function convertirPagoEnReserva(ctx: Contexto, pagoId: number, peri
   if (!esFechaIso(periodo) || !periodo.endsWith("-03-01")) throw new ErrorNegocio("La reserva corresponde a marzo.");
   await bloquearCobranza(tx);
   const [pago] = await tx.select().from(pagos).where(eq(pagos.id, pagoId));
-  if (!pago || pago.anuladoEn || !pago.alumnoId || pago.monto !== MONTO_RESERVA || pago.estadoVerificacion !== "verificado") {
-    throw new ErrorNegocio("La reserva requiere un pago confirmado de $30.000 asociado a un alumno.");
+  if (!pago || pago.anuladoEn || !pago.alumnoId || pago.monto <= 0 || pago.estadoVerificacion !== "verificado") {
+    throw new ErrorNegocio("La reserva requiere un pago confirmado asociado a un alumno.");
   }
   if (pago.reservaPeriodo === periodo) return pago;
   if (pago.reservaPeriodo || pago.montoAplicado !== 0) throw new ErrorNegocio("El pago ya está asignado.");
@@ -240,7 +239,7 @@ export async function convertirPagoEnReserva(ctx: Contexto, pagoId: number, peri
   await exigirMotivoSiCerrado(tx, [periodo, inicioDeMes(pago.fechaPago)], null);
   let [mensualidad] = await tx.select().from(mensualidades).where(and(eq(mensualidades.alumnoId, alumno.id), eq(mensualidades.periodo, periodo)));
   if (!mensualidad) {
-    if (alumno.tarifaMensual == null || alumno.tarifaMensual < MONTO_RESERVA) {
+    if (alumno.tarifaMensual == null || alumno.tarifaMensual < pago.monto) {
       throw new ErrorNegocio("Completa la tarifa mensual del alumno antes de registrar su reserva.");
     }
     const dia = alumno.diaVencimiento ?? await leerConfig("cobranza.dia_vencimiento", tx);
@@ -248,11 +247,12 @@ export async function convertirPagoEnReserva(ctx: Contexto, pagoId: number, peri
       alumnoId: alumno.id, periodo, monto: alumno.tarifaMensual, fechaVencimiento: fechaVencimiento(periodo, dia),
     }).returning();
   }
-  await aplicarPagoEnTx(tx, ctx, pagoId, [{ mensualidadId: mensualidad.id, monto: MONTO_RESERVA }], motivo);
+  await aplicarPagoEnTx(tx, ctx, pagoId, [{ mensualidadId: mensualidad.id, monto: pago.monto }], motivo);
+  await tx.update(acuerdosReserva).set({ cumplidoEn: new Date() }).where(and(eq(acuerdosReserva.alumnoId, alumno.id), eq(acuerdosReserva.periodo, periodo), isNull(acuerdosReserva.cumplidoEn)));
   const [reserva] = await tx.update(pagos).set({ reservaPeriodo: periodo }).where(eq(pagos.id, pagoId)).returning();
   await auditar(tx, ctx, {
     accion: "registrar_reserva", entidad: "pago", entidadId: pagoId,
-    resumen: `Reserva de ${formatearPeriodo(periodo)} · ${formatearPesos(MONTO_RESERVA)}`,
+    resumen: `Reserva de ${formatearPeriodo(periodo)} · ${formatearPesos(pago.monto)}`,
     antes: { reservaPeriodo: pago.reservaPeriodo }, despues: { reservaPeriodo: periodo },
   });
   return reserva;

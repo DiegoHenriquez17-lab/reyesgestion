@@ -34,9 +34,10 @@ export default async function PaginaBuses({ searchParams }: { searchParams: Prom
                 {!bus.activo && <Insignia color="gris">Inactivo</Insignia>}
               </div>
               {bus.descripcion && <p className="text-sm text-slate-600">{bus.descripcion}</p>}
-              <Link href={`/alumnos?bus=${bus.id}&estado=todos`} className="enlace text-sm">{totalAlumnos} alumno(s)</Link>
+              <Link href={`/alumnos?bus=${bus.id}&estado=activo`} className="enlace text-sm">{totalAlumnos} {totalAlumnos === 1 ? "alumno activo" : "alumnos activos"}</Link>
             </div>
             <div className="flex flex-wrap gap-2">
+              <a className="rounded-lg bg-marca-700 px-4 py-2 font-semibold text-white" href={`/api/buses/${bus.id}/asistencia`}>Descargar lista</a>
               <BotonEnlace href={`/buses/${bus.id}`} variante="secundario">Ver bus</BotonEnlace>
               <BotonEnlace href={`/buses/${bus.id}#documentos`}>Documentos</BotonEnlace>
             </div>

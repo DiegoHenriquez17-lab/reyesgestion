@@ -118,7 +118,7 @@ async function guardarNuevoAlumno(personaId: number | null, fd: FormData): Promi
           : null,
       });
     },
-    { revalidar: ["/alumnos", "/"] },
+    { revalidar: ["/alumnos", "/buses", "/buscar", "/"] },
   );
   if (r.ok) redirect(`/alumnos/${(r.datos as { id: number }).id}?creado=1`);
   return r;
@@ -127,7 +127,7 @@ async function guardarNuevoAlumno(personaId: number | null, fd: FormData): Promi
 export async function accionEditarAlumno(id: number, _: unknown, fd: FormData) {
   const { o, persona, alumno } = separar(fd);
   const r = await ejecutarAccion((ctx) => actualizarFichaAlumno(ctx, id, { persona, alumno }, String(o.motivo ?? "") || null), {
-    revalidar: [`/alumnos/${id}`, "/alumnos"],
+    revalidar: [`/alumnos/${id}`, "/alumnos", "/buses", "/buscar"],
   });
   if (r.ok) redirect(`/alumnos/${id}`);
   return r;
@@ -138,12 +138,12 @@ export async function accionContinuidad2027(id: number, _: unknown, fd: FormData
     const respuesta = fd.get("continua2027");
     if (respuesta !== "si" && respuesta !== "no") throw new ErrorNegocio("Marca Sí o No.");
     await registrarContinuidad2027(ctx, id, respuesta === "si");
-  }, { revalidar: [`/alumnos/${id}`, "/alumnos", "/mensualidades", "/"], alertas: false, mensaje: "Continuidad guardada." });
+  }, { revalidar: [`/alumnos/${id}`, "/alumnos", "/buses", "/buscar", "/mensualidades", "/"], alertas: false, mensaje: "Continuidad guardada." });
 }
 
 export async function accionEliminarAlumno(id: number, _: unknown, fd: FormData) {
   const r = await ejecutarAccion((ctx) => eliminarFichaAlumno(ctx, id, String(fd.get("motivo") ?? "")), {
-    roles: ["admin"], revalidar: ["/alumnos", "/"], alertas: false,
+    roles: ["admin"], revalidar: ["/alumnos", "/buses", "/buscar", "/"], alertas: false,
   });
   if (r.ok) redirect("/alumnos?eliminado=1");
   return r;
@@ -192,7 +192,7 @@ export async function accionAgregarResponsable(alumnoId: number, _: unknown, fd:
 }
 
 export async function accionQuitarResponsable(alumnoId: number, responsableId: number, _estado?: unknown, _fd?: FormData) {
-  return ejecutarAccion((ctx) => desvincularResponsable(ctx, responsableId, "Quitado desde la ficha"), {
+  return ejecutarAccion((ctx) => desvincularResponsable(ctx, alumnoId, responsableId, "Quitado desde la ficha"), {
     revalidar: [`/alumnos/${alumnoId}`],
   });
 }

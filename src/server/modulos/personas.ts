@@ -233,7 +233,8 @@ export async function relacionesDePersona(personaId: number) {
     db.select().from(viajes).where(eq(viajes.clienteId, personaId)).orderBy(desc(viajes.fecha), desc(viajes.id)),
     db.select().from(contratos).where(eq(contratos.clienteId, personaId)).orderBy(desc(contratos.fechaVencimiento), desc(contratos.id)),
   ]);
-  return { comoAlumno, comoResponsable, pagosRealizados, alias, conductor, clienteCotizaciones, clienteViajes, clienteContratos };
+  return { comoAlumno, comoResponsable: comoResponsable.filter(r => !r.alumno.eliminadoEn && !r.alumno.persona.eliminadoEn),
+    pagosRealizados, alias, conductor, clienteCotizaciones, clienteViajes, clienteContratos };
 }
 
 export async function listarPersonas(q: string | undefined, pagina?: string) {

@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, type DbOTx } from "@/server/db";
-import { alumnos, buses, mensualidades, pagoAplicaciones, personas, servicios } from "@/server/db/schema";
+import { alumnos, buses, mensualidades, pagoAplicaciones, pagos, personas, servicios } from "@/server/db/schema";
 import { auditar, bloquearCobranza, exigirMotivoSiCerrado, type Contexto } from "@/server/auditoria";
 import { leerConfig } from "@/server/configuracion";
 import { ErrorNegocio } from "@/server/errores";
@@ -19,7 +19,7 @@ export async function generarMensualidades(ctx: Contexto, periodo: string, alumn
     await bloquearCobranza(tx);
     await exigirMotivoSiCerrado(tx, [periodo], null);
     const meses = await leerConfig("cobranza.meses_cobro", tx);
-    if (!meses.includes(Number(periodo.slice(5, 7)))) throw new ErrorNegocio("Este mes está fuera de la temporada de cobro.");
+    if (!meses.includes(Number(periodo.slice(5, 7))) || Number(periodo.slice(5, 7)) < 3 || Number(periodo.slice(5, 7)) > 11) throw new ErrorNegocio("Este mes está fuera de la temporada de cobro.");
     const diaGeneral = await leerConfig("cobranza.dia_vencimiento", tx);
     const candidatos = await tx
       .select({ id: alumnos.id, tarifa: sql<number>`${alumnos.tarifaMensual}`, dia: alumnos.diaVencimiento })
@@ -63,10 +63,12 @@ export async function generarMensualidades(ctx: Contexto, periodo: string, alumn
 export async function recalcularMensualidad(tx: DbOTx, id: number) {
   const [m] = await tx.select().from(mensualidades).where(eq(mensualidades.id, id));
   if (!m) return null;
-  const [{ suma }] = await tx
-    .select({ suma: sql<number>`coalesce(sum(${pagoAplicaciones.monto}), 0)::int` })
+  const [{ aplicado }] = await tx
+    .select({ aplicado: sql<number>`coalesce(sum(${pagoAplicaciones.monto}), 0)::int` })
     .from(pagoAplicaciones)
+    .innerJoin(pagos, and(eq(pagos.id, pagoAplicaciones.pagoId), isNull(pagos.anuladoEn)))
     .where(eq(pagoAplicaciones.mensualidadId, id));
+  const suma = aplicado + m.abonoHistorico;
   let estado: EstadoMensualidad = m.estado;
   if (!["condonada", "no_recuperable", "anulada"].includes(m.estado)) {
     estado = suma >= m.monto ? "pagada" : suma > 0 ? "parcial" : "pendiente";
@@ -154,6 +156,7 @@ export async function listarMensualidadesPeriodo(periodo: string) {
       servicioNombre: servicios.nombre,
       monto: mensualidades.monto,
       montoPagado: mensualidades.montoPagado,
+      abonoHistorico: mensualidades.abonoHistorico,
       estado: mensualidades.estado,
       fechaVencimiento: mensualidades.fechaVencimiento,
     })
@@ -169,7 +172,7 @@ export async function listarMensualidadesPeriodo(periodo: string) {
 /** Alumnos activos que aún no tienen mensualidad en el periodo. */
 export async function alumnosSinMensualidad(periodo: string) {
   const meses = await leerConfig("cobranza.meses_cobro");
-  if (!meses.includes(Number(periodo.slice(5, 7)))) return [];
+  if (!meses.includes(Number(periodo.slice(5, 7))) || Number(periodo.slice(5, 7)) < 3 || Number(periodo.slice(5, 7)) > 11) return [];
   return db
     .select({ id: alumnos.id, nombres: personas.nombres, apellidos: personas.apellidos, tarifa: alumnos.tarifaMensual })
     .from(alumnos)

@@ -197,9 +197,11 @@ export async function vincularResponsable(
   return fila;
 }
 
-export async function desvincularResponsable(ctx: Contexto, responsableId: number, motivo?: string | null) {
+export async function desvincularResponsable(ctx: Contexto, alumnoId: number, responsableId: number, motivo?: string | null) {
   return db.transaction(async (tx) => {
-    const [r] = await tx.delete(alumnoResponsables).where(eq(alumnoResponsables.id, responsableId)).returning();
+    const [r] = await tx.delete(alumnoResponsables)
+      .where(and(eq(alumnoResponsables.id, responsableId), eq(alumnoResponsables.alumnoId, alumnoId)))
+      .returning();
     if (!r) throw new ErrorNegocio("La relación no existe.");
     const persona = await obtenerPersona(r.personaId, tx);
     await auditar(tx, ctx, {
@@ -227,7 +229,7 @@ export type FiltrosAlumnos = {
 export async function listarAlumnos(f: FiltrosAlumnos = {}) {
   const hoyStr = hoy();
   const estado = estadoAlumnoEn(hoyStr);
-  const condiciones: (SQL | undefined)[] = [isNull(alumnos.eliminadoEn)];
+  const condiciones: (SQL | undefined)[] = [isNull(alumnos.eliminadoEn), isNull(personas.eliminadoEn)];
   if (f.estado && f.estado !== "todos") condiciones.push(eq(estado, f.estado));
   if (f.continuidad) condiciones.push(f.continuidad === "pendiente" ? isNull(alumnos.continua2027) : eq(alumnos.continua2027, f.continuidad === "si"));
   if (f.busId) condiciones.push(eq(alumnos.busId, f.busId));
@@ -295,7 +297,7 @@ export async function obtenerFichaAlumno(id: number) {
       responsables: { with: { persona: true } },
     },
   });
-  if (!alumno) return null;
+  if (!alumno || alumno.persona.eliminadoEn) return null;
 
   const listaMensualidades = await db
     .select()
@@ -315,7 +317,7 @@ export async function obtenerFichaAlumno(id: number) {
           estadoVerificacion: pagos.estadoVerificacion,
         })
         .from(pagoAplicaciones)
-        .innerJoin(pagos, eq(pagos.id, pagoAplicaciones.pagoId))
+        .innerJoin(pagos, and(eq(pagos.id, pagoAplicaciones.pagoId), isNull(pagos.anuladoEn)))
         .where(inArray(pagoAplicaciones.mensualidadId, idsMens))
     : [];
 
@@ -334,6 +336,7 @@ export async function obtenerFichaAlumno(id: number) {
     orderBy: (p, { desc }) => [desc(p.fechaPago), desc(p.id)],
   });
 
+  const comprobantes = pagosAlumno.flatMap(p => p.documentoId == null ? [] : [p.documentoId]);
   const docs = await db
     .select()
     .from(documentos)
@@ -342,6 +345,7 @@ export async function obtenerFichaAlumno(id: number) {
         isNull(documentos.eliminadoEn),
         or(
           and(eq(documentos.entidadTipo, "alumno"), eq(documentos.entidadId, id)),
+          comprobantes.length ? inArray(documentos.id, comprobantes) : undefined,
           pagosAlumno.length
             ? and(eq(documentos.entidadTipo, "pago"), inArray(documentos.entidadId, pagosAlumno.map((p) => p.id)))
             : undefined,

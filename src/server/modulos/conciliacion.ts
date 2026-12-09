@@ -25,6 +25,7 @@ export type Sugerencia = {
 export async function sugerirConciliacion(pago: {
   monto: number;
   montoAplicado: number;
+  observaciones?: string | null;
   nombreOrigen: string | null;
   rutOrigen: string | null;
   pagadorId: number | null;
@@ -34,7 +35,7 @@ export async function sugerirConciliacion(pago: {
   const disponible = pago.monto - pago.montoAplicado;
 
   const listaAlumnos = await db
-    .select({ id: alumnos.id, personaId: alumnos.personaId, nombres: personas.nombres, apellidos: personas.apellidos, rut: personas.rut })
+    .select({ id: alumnos.id, personaId: alumnos.personaId, nombres: personas.nombres, apellidos: personas.apellidos, rut: personas.rut, nota: alumnos.observaciones, notaPersona: personas.observaciones })
     .from(alumnos)
     .innerJoin(personas, eq(personas.id, alumnos.personaId))
     .where(isNull(alumnos.eliminadoEn));
@@ -87,8 +88,16 @@ export async function sugerirConciliacion(pago: {
     }
   }
 
+  const comentario = new Set(palabras(pago.observaciones));
   for (const a of listaAlumnos) {
     if (pago.rutOrigen && a.rut === pago.rutOrigen) sumar(a.id, 0.9, "RUT del origen es el del alumno");
+    if (palabras(a.apellidos).some(p => comentario.has(p)) && palabras(a.nombres).some(p => comentario.has(p))) {
+      sumar(a.id, 0.88, "El comentario del comprobante menciona nombre y apellido del alumno");
+    }
+    const nota = new Set(palabras([a.nota, a.notaPersona].filter(Boolean).join(" ")));
+    if (new Set(palabrasOrigen).size >= 2 && palabrasOrigen.every(p => nota.has(p))) {
+      sumar(a.id, 0.75, "El nombre del emisor aparece en las observaciones de la ficha");
+    }
     if (palabrasOrigen.length < 2) continue;
     const c = coincidenciaNombres(pago.nombreOrigen, nombreCompleto(a));
     if (c >= 0.75) sumar(a.id, 0.7, "Nombre coincide con el del alumno");

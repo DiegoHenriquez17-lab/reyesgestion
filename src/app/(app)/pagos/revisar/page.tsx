@@ -2,7 +2,7 @@ import { and, inArray } from "drizzle-orm";
 import { BotonEnlace, EncabezadoPagina } from "@/components/ui/basicos";
 import { Paginador } from "@/components/ui/paginador";
 import { nombreCompleto } from "@/lib/formato";
-import { MONTO_RESERVA, periodoDeReserva } from "@/lib/reservas";
+import { periodoDeReserva } from "@/lib/reservas";
 import { requerirUsuario } from "@/server/auth/sesion";
 import { db } from "@/server/db";
 import { mensualidades } from "@/server/db/schema";
@@ -30,13 +30,13 @@ export default async function RevisarPagos({ searchParams }: { searchParams: Pro
       id: p.id, fecha: p.fechaPago, revision: p.actualizadoEn.getTime(), alumnoId: id,
       alumno: p.alumno ? nombreCompleto(p.alumno.persona) : null, pagador: p.nombreOrigen,
       operacion: p.numeroOperacion, documentoId: p.documentoId, saldo: verificar ? p.monto : saldo,
-      reserva: !!id && p.monto === MONTO_RESERVA && p.montoAplicado === 0,
+      reserva: !!id && p.montoAplicado === 0,
       cuota: unica ? { mensualidadId: unica.id, monto: saldo, periodo: unica.periodo } : undefined,
     };
   });
   return <>
     <EncabezadoPagina titulo="Revisar pagos en lote" volver={{ href: "/pagos", texto: "Pagos" }}
-      descripcion={verificar ? "Selecciona los abonos que comprobaste en el banco." : "Elige una cuota o confirma que el abono de $30.000 corresponde a la reserva de marzo."}
+      descripcion={verificar ? "Selecciona los abonos que comprobaste en el banco." : "Elige una cuota o confirma que el abono corresponde a la reserva de marzo."}
       acciones={<>
         <BotonEnlace href="/pagos/revisar?modo=verificar" variante={verificar ? "primario" : "secundario"}>Por verificar</BotonEnlace>
         <BotonEnlace href="/pagos/revisar?modo=conciliar" variante={verificar ? "secundario" : "primario"}>Por conciliar</BotonEnlace>

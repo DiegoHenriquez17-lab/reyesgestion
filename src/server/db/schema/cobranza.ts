@@ -30,6 +30,7 @@ export const mensualidades = pgTable(
     monto: integer().notNull(),
     fechaVencimiento: date({ mode: "string" }).notNull(),
     /** Suma de lo aplicado desde pagos (se mantiene en cada conciliación). */
+    abonoHistorico: integer().notNull().default(0),
     montoPagado: integer().notNull().default(0),
     estado: text({ enum: ESTADOS_MENSUALIDAD }).notNull().default("pendiente"),
     observaciones: text(),
@@ -84,11 +85,24 @@ export const pagos = pgTable(
     index("pagos_estados_idx").on(t.estadoVerificacion, t.estadoConciliacion),
     index("pagos_operacion_idx").on(t.numeroOperacion),
     check("pagos_monto_ck", sql`${t.monto} > 0 and ${t.montoAplicado} >= 0 and ${t.montoAplicado} <= ${t.monto}`),
-    check("pagos_reserva_ck", sql`${t.reservaPeriodo} is null or (${t.alumnoId} is not null and ${t.monto} = 30000 and extract(month from ${t.reservaPeriodo}) = 3 and extract(day from ${t.reservaPeriodo}) = 1)`),
+    check("pagos_reserva_ck", sql`${t.reservaPeriodo} is null or (${t.alumnoId} is not null and ${t.monto} > 0 and extract(month from ${t.reservaPeriodo}) = 3 and extract(day from ${t.reservaPeriodo}) = 1)`),
     uniqueIndex("pagos_reserva_alumno_periodo_uq").on(t.alumnoId, t.reservaPeriodo)
       .where(sql`${t.reservaPeriodo} is not null and ${t.anuladoEn} is null`),
   ],
 );
+
+/** Compromiso de reserva; solo los pagos confirmados ingresan a caja. */
+export const acuerdosReserva = pgTable("acuerdos_reserva", {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  alumnoId: integer().notNull().references(() => alumnos.id),
+  periodo: date({ mode: "string" }).notNull(),
+  fecha: date({ mode: "string" }).notNull(),
+  monto: integer().notNull(),
+  observaciones: text(),
+  cumplidoEn: timestamp({ withTimezone: true }),
+  ...marcasDeTiempo,
+}, (t) => [uniqueIndex("acuerdo_reserva_temporada_uq").on(t.alumnoId, t.periodo),
+  check("acuerdo_reserva_monto_ck", sql`${t.monto} > 0`)]);
 
 /** Aplicación de un pago a una o más mensualidades (permite pagos parciales y de varios meses). */
 export const pagoAplicaciones = pgTable(

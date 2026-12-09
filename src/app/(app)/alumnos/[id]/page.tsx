@@ -12,7 +12,8 @@ import { EstadoMensualidadInsignia, EstadoPagoInsignia } from "@/components/ui/e
 import { ESTADO_ALUMNO_ETIQUETA, MEDIO_PAGO_ETIQUETA } from "@/lib/constantes";
 import { formatearFecha, formatearFechaHora, formatearPeriodo, formatearPesos, nombreCompleto } from "@/lib/formato";
 import { formatearRut } from "@/lib/rut";
-import { observacionReservaPendiente, periodoDeReserva } from "@/lib/reservas";
+import { datosReserva } from "@/server/modulos/acuerdos-reserva";
+import { notaDelAbonoPendiente, observacionReservaPendiente, periodoDeReserva } from "@/lib/reservas";
 import { accionCambiarEstadoMensualidad } from "../../mensualidades/acciones";
 import { accionAdjuntarAlumno, accionAgregarResponsable, accionContinuidad2027, accionEliminarAlumno, accionQuitarResponsable } from "../acciones";
 import { FormularioResponsable } from "./formulario-responsable";
@@ -35,7 +36,8 @@ export default async function FichaAlumno({ params, searchParams }: { params: Pr
   const puedeEditar = usuario.rol !== "consulta";
   const periodoReserva = periodoDeReserva(hoyStr);
   const reserva = ficha.pagos.find((pago) => pago.reservaPeriodo === periodoReserva && !pago.anuladoEn);
-  const reservaPendiente = !reserva && observacionReservaPendiente(Number(periodoReserva.slice(0, 4)), alumno.observaciones, p.observaciones);
+  const { acuerdo } = await datosReserva(alumno.id, periodoReserva);
+  const reservaPendiente = notaDelAbonoPendiente(reserva?.observaciones ?? null, Number(periodoReserva.slice(0,4))) ?? (!acuerdo?.cumplidoEn && observacionReservaPendiente(Number(periodoReserva.slice(0, 4)), alumno.observaciones, p.observaciones));
   const marzo = ficha.mensualidades.find((m) => m.periodo === periodoReserva);
   const saldoMarzo = marzo && ["pendiente", "parcial"].includes(marzo.estado) ? Math.max(0, marzo.monto - marzo.montoPagado) : 0;
   const aplicacionesPorMes = new Map<number, typeof ficha.aplicaciones>();
@@ -44,7 +46,7 @@ export default async function FichaAlumno({ params, searchParams }: { params: Pr
   return (
     <>
       {sp.creado && <div className="mb-4"><Aviso tipo="exito">Alumno creado correctamente.</Aviso></div>}
-      {sp.reserva && <div className="mb-4"><Aviso tipo="exito">Reserva guardada y abonada a marzo.</Aviso></div>}
+      {sp.reserva && <div className="mb-4"><Aviso tipo="exito">Reserva actualizada.</Aviso></div>}
       <EncabezadoPagina
         volver={{ href: "/alumnos", texto: "Alumnos" }}
         titulo={nombreCompleto(p)}
@@ -52,7 +54,9 @@ export default async function FichaAlumno({ params, searchParams }: { params: Pr
           <span className="flex flex-wrap items-center gap-2">
             {p.rut && <span>{formatearRut(p.rut)}</span>}
             <Insignia color={estadoVigente === "activo" ? "verde" : "gris"}>{ESTADO_ALUMNO_ETIQUETA[estadoVigente]}</Insignia>
-            {alumno.bus && <Insignia color="azul">Bus {alumno.bus.numero}</Insignia>}
+            {alumno.bus && (puedeEditar && !alumno.bus.eliminadoEn
+              ? <Link href={`/buses/${alumno.bus.id}`} className="enlace">Bus {alumno.bus.numero}</Link>
+              : <Insignia color="azul">Bus {alumno.bus.numero}</Insignia>)}
             {alumno.servicio && <Insignia>{alumno.servicio.nombre}</Insignia>}
           </span>
         }
@@ -66,16 +70,17 @@ export default async function FichaAlumno({ params, searchParams }: { params: Pr
               <BotonEnlace href={`/pagos/nuevo?alumno=${alumno.id}`} variante="exito">
                 Registrar pago
               </BotonEnlace>
-              <BotonEnlace href={reserva ? "/pagos/" + reserva.id : `/alumnos/${alumno.id}/reserva`} variante="secundario">
-                {reserva ? "Ver reserva" : "Reserva"}
+              <BotonEnlace href={`/alumnos/${alumno.id}/reserva`} variante="secundario">
+                {reserva ? "Editar reserva" : "Reserva"}
               </BotonEnlace>
               <BotonEnlace href={`/devoluciones?alumno=${alumno.id}`} variante="secundario">Devoluciones</BotonEnlace>
             </>}
           </>
         }
       />
+      {acuerdo && !acuerdo.cumplidoEn && !reserva && <Aviso tipo="advertencia">Reserva pendiente · {formatearPesos(acuerdo.monto)} acordados para el {formatearFecha(acuerdo.fecha)}.</Aviso>}
       {reservaPendiente && <div className="mb-4"><Aviso tipo="advertencia">
-        Las observaciones mencionan una reserva pendiente para {formatearPeriodo(periodoReserva)}.
+        Revisar reserva de {formatearPeriodo(periodoReserva)}. Observación: {reservaPendiente}
       </Aviso></div>}
 
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -85,7 +90,7 @@ export default async function FichaAlumno({ params, searchParams }: { params: Pr
         <Indicador etiqueta="Tarifa mensual" valor={alumno.tarifaMensual == null ? "Sin definir" : formatearPesos(alumno.tarifaMensual)} detalle={alumno.diaVencimiento ? `Vence el día ${alumno.diaVencimiento}` : "Vencimiento general"} />
       </div>
 
-      {reserva && marzo && (
+      {reserva && marzo && !reservaPendiente && (
         <div className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -145,7 +150,7 @@ export default async function FichaAlumno({ params, searchParams }: { params: Pr
                             <Pesos monto={["condonada", "no_recuperable", "anulada"].includes(m.estado) ? 0 : m.monto - m.montoPagado} />
                           </td>
                           <td>
-                            <EstadoMensualidadInsignia estado={m.estado} vencida={vencida} />
+                            <EstadoMensualidadInsignia estado={m.estado} vencida={vencida} />{m.abonoHistorico > 0 && <small className="block">Pago histórico</small>}
                           </td>
                           <td className="hidden text-xs md:table-cell">
                             {aps.map((a) => (

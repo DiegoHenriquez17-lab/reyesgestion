@@ -57,6 +57,13 @@
       "when": 1796694390177,
       "tag": "0007_datos_cotizacion",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796775504068,
+      "tag": "0008_temporada_y_acuerdos_reserva",
+      "breakpoints": true
     }
   ]
 }

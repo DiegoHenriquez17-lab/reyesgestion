@@ -12,7 +12,7 @@ import { EstadoPagoInsignia } from "@/components/ui/estados";
 import { MEDIO_PAGO_ETIQUETA, ORIGEN_PAGO_ETIQUETA } from "@/lib/constantes";
 import { formatearFecha, formatearFechaHora, formatearPeriodo, formatearPesos, nombreCompleto } from "@/lib/formato";
 import { formatearRut } from "@/lib/rut";
-import { MONTO_RESERVA, periodoDeReserva } from "@/lib/reservas";
+import { periodoDeReserva } from "@/lib/reservas";
 import { hoy } from "@/server/fechas";
 import { BotonEnviar, Campo, Formulario, Selector } from "@/components/ui/formularios";
 import { accionAdjuntarComprobante, accionAnularPago, accionConciliar, accionMensualidadesDeAlumno, accionQuitarAplicacion, accionReservaDesdePago, accionVerificar } from "../acciones";
@@ -33,7 +33,7 @@ export default async function DetallePago({ params, searchParams }: { params: Pr
     ? await Promise.all([sugerirConciliacion(pago), umbralSugerencia(), listarAlumnos({ estado: "todos" })])
     : [[], 0, []];
   const esImagen = pago.documento?.mime.startsWith("image/");
-  const puedeReservar = puedeEditar && conciliable && pago.monto === MONTO_RESERVA && pago.montoAplicado === 0 && pago.estadoVerificacion === "verificado";
+  const puedeReservar = puedeEditar && conciliable && pago.montoAplicado === 0 && pago.estadoVerificacion === "verificado";
 
   return (
     <>

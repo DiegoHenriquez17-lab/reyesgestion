@@ -72,10 +72,10 @@ const GENERADORES: Record<string, Generador> = {
   "pagos.reserva_pendiente": async (tx, regla, hoy) => {
     const periodo = periodoDeReserva(hoy);
     const filas = await listarReservasYObservaciones(Number(periodo.slice(0, 4)), tx);
-    return filas.flatMap((a) => a.observacionPendiente ? [{
+    return filas.flatMap((a) => (a.programada && a.fechaAcuerdo && a.fechaAcuerdo <= hoy) || (!a.programada && a.observacionPendiente) ? [{
       ...base(regla, "alumno", a.id), clave: `${regla.codigo}:alumno:${a.id}:${periodo}`,
       nivel: nivelDeParametro(regla.parametros.nivel, "amarillo"), titulo: `Revisar reserva · ${nombreCompleto(a)}`,
-      detalle: a.observacionPendiente, enlace: `/alumnos/${a.id}`, fechaReferencia: periodo,
+      detalle: a.programada ? `Pago acordado para el ${a.fechaAcuerdo} · ${formatearPesos(a.montoAcuerdo)}` : a.observacionPendiente ?? undefined, enlace: `/alumnos/${a.id}`, fechaReferencia: a.fechaAcuerdo ?? periodo,
     }] : []);
   },
   "pagos.conciliado": async (tx, regla) => {

@@ -25,6 +25,7 @@ export default async function PaginaPanel({ searchParams }: { searchParams: Prom
   const hoyStr = hoy();
   const maxTendencia = Math.max(1, ...d.tendencia.map((t) => Math.max(t.esperado, t.recaudado)));
   const [anio, mes, dia] = hoyStr.split("-").map(Number);
+  const temporadaReservas = mes === 12 || mes <= 2;
 
   return (
     <div className="space-y-6">
@@ -48,7 +49,7 @@ export default async function PaginaPanel({ searchParams }: { searchParams: Prom
 
       {/* Accesos rápidos: pocos pasos para lo más frecuente */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {ACCESOS.map((a) => (
+        {ACCESOS.map(a => temporadaReservas && a.href === "/pagos/nuevo" ? { ...a, href: "/alumnos", texto: "Registrar reserva" } : a).map((a) => (
           <Link key={a.href} href={a.href} className="tarjeta flex items-center gap-3 p-3 transition hover:-translate-y-0.5 hover:shadow-md">
             <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-lg text-white", a.color)}>
               <a.icono className="size-5" />
@@ -62,7 +63,7 @@ export default async function PaginaPanel({ searchParams }: { searchParams: Prom
       <div>
         <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-slate-500">{formatearPeriodo(d.periodo)}</h2>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Indicador etiqueta="Esperado del mes" valor={formatearPesos(d.resumen.esperado)} detalle={`${d.resumen.alumnos} mensualidades`} href={`/informes/recaudacion?periodo=${d.periodo.slice(0, 7)}`} />
+          {!temporadaReservas && <><Indicador etiqueta="Esperado del mes" valor={formatearPesos(d.resumen.esperado)} detalle={`${d.resumen.alumnos} mensualidades`} href={`/informes/recaudacion?periodo=${d.periodo.slice(0, 7)}`} />
           <Indicador
             etiqueta="Aplicado a cuotas del mes"
             valor={formatearPesos(d.resumen.recaudado)}
@@ -81,7 +82,8 @@ export default async function PaginaPanel({ searchParams }: { searchParams: Prom
             color="rojo"
             href="/informes/morosidad"
           />
-          <Indicador
+          </>}
+          {!temporadaReservas && <><Indicador
             etiqueta="Pagos por verificar"
             valor={d.porVerificar?.n ?? 0}
             detalle={formatearPesos(d.porVerificar?.monto ?? 0)}
@@ -95,9 +97,12 @@ export default async function PaginaPanel({ searchParams }: { searchParams: Prom
             color="amarillo"
             href="/pagos?conciliacion=no_conciliado"
           />
+          </>}
           <Indicador etiqueta={`Reservas · ${formatearPeriodo(d.reservas.periodo)}`} valor={formatearPesos(d.reservas.monto)}
             detalle={`${d.reservas.n} ${d.reservas.n === 1 ? "abono confirmado" : "abonos confirmados"}`} color="azul"
-            href={`/pagos?reserva=${d.reservas.periodo}`} />
+            href="/informes/reservas" />
+          {temporadaReservas && <><Indicador etiqueta="Fecha acordada" valor={d.reservas.acuerdos} detalle="Reservas por cobrar" href="/informes/reservas" />
+            <Indicador etiqueta="Pendientes en notas" valor={d.reservas.revisar} detalle="Revisar antes de contar el abono" color="amarillo" href="/informes/reservas" /></>}
         </div>
       </div>
 
@@ -173,7 +178,7 @@ export default async function PaginaPanel({ searchParams }: { searchParams: Prom
             )}
           </Tarjeta>
 
-          <Tarjeta titulo="Recaudación últimos 6 meses">
+          {!temporadaReservas && <Tarjeta titulo="Recaudación últimos 6 meses">
             <div className="flex h-36 items-end gap-2">
               {d.tendencia.map((t) => (
                 <div key={t.periodo} className="flex flex-1 flex-col items-center gap-1">
@@ -196,7 +201,7 @@ export default async function PaginaPanel({ searchParams }: { searchParams: Prom
                 <Pesos monto={d.tendencia.reduce((s, t) => s + t.recaudado, 0)} />
               </span>
             </div>
-          </Tarjeta>
+          </Tarjeta>}
         </div>
       </div>
     </div>
