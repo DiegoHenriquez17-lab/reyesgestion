@@ -25,6 +25,12 @@ function deUtc(ms: number): FechaIso {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
+/** Lunes a viernes de la semana que contiene la fecha civil seleccionada. */
+export function semanaDeAsistencia(fecha: FechaIso) {
+  const lunes = sumarDias(fecha, -((new Date(aUtc(fecha)).getUTCDay() + 6) % 7));
+  return { inicio: lunes, fin: sumarDias(lunes, 4) };
+}
+
 /** Días desde `desde` hasta `hasta` (positivo si `hasta` es posterior). */
 export function diferenciaDias(desde: FechaIso, hasta: FechaIso): number {
   return Math.round((aUtc(hasta) - aUtc(desde)) / 86_400_000);

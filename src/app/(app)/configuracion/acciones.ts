@@ -10,6 +10,7 @@ import { db } from "@/server/db";
 import { sesiones, usuarios } from "@/server/db/schema";
 import { ErrorNegocio } from "@/server/errores";
 import { ROLES } from "@/lib/constantes";
+import { textoACalendario } from "@/lib/calendario";
 
 export async function accionGuardarGeneral(_: unknown, fd: FormData) {
   return ejecutarAccion(
@@ -85,5 +86,20 @@ export async function accionGuardarUsuario(id: number | null, _: unknown, fd: Fo
       }
     },
     { roles: ["admin"], revalidar: ["/configuracion/usuarios"], mensaje: "Usuario guardado.", alertas: false },
+  );
+}
+
+export async function accionGuardarCalendario(_: unknown, fd: FormData) {
+  return ejecutarAccion(
+    async (ctx) => {
+      const { lista, errores } = textoACalendario(String(fd.get("calendario") ?? ""));
+      if (errores.length) throw new ErrorNegocio(errores.slice(0, 3).join(" "));
+      const antes = await leerConfig("calendario.dias_sin_clases");
+      await db.transaction(async (tx) => {
+        await guardarConfig("calendario.dias_sin_clases", lista, ctx.usuarioId, tx);
+        await auditar(tx, ctx, { accion: "configurar", entidad: "configuracion", resumen: `Calendario escolar (${lista.length} entradas)`, antes: { dias: antes }, despues: { dias: lista } });
+      });
+    },
+    { roles: ["admin"], revalidar: ["/configuracion/calendario", "/buses"], mensaje: "Calendario guardado." },
   );
 }

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Bell, Users } from "lucide-react";
+import { Bell, CalendarDays, Users } from "lucide-react";
 import { requerirUsuario } from "@/server/auth/sesion";
 import { leerVariasConfig } from "@/server/configuracion";
 import { iaHabilitada, entorno } from "@/server/entorno";
@@ -10,6 +10,7 @@ export const metadata = { title: "Configuración" };
 
 const SECCIONES = [
   { href: "/configuracion/alertas", texto: "Reglas de alerta", desc: "Días de aviso y colores", icono: Bell, admin: true },
+  { href: "/configuracion/calendario", texto: "Calendario escolar", desc: "Feriados y vacaciones para las listas de asistencia", icono: CalendarDays, admin: true },
   { href: "/configuracion/usuarios", texto: "Usuarios", desc: "Accesos y permisos", icono: Users, admin: true },
 ];
 

@@ -11,9 +11,12 @@ import { requerirUsuario } from "@/server/auth/sesion";
 import { db } from "@/server/db";
 import { buses, documentos, documentosControl } from "@/server/db/schema";
 import { hoy } from "@/server/fechas";
+import { leerConfig } from "@/server/configuracion";
+import { leerDiasSinClases } from "@/lib/calendario";
 import { busesConAlumnosActivos } from "@/server/modulos/catalogos";
 import { accionArchivarDocumento } from "../../flota/acciones";
 import { accionAgregarDocumentoBus, accionGuardarBus } from "../acciones";
+import { DescargaAsistencia } from "../descarga-asistencia";
 import { FormularioBus } from "../formulario";
 
 export const metadata = { title: "Ficha del bus" };
@@ -23,12 +26,13 @@ export default async function FichaBus({ params, searchParams }: { params: Promi
   const { id } = await params;
   if (!/^\d{1,10}$/.test(id) || Number(id) > 2147483647) notFound();
   const busId = Number(id);
-  const [[ficha], lista] = await Promise.all([
+  const [[ficha], lista, calendario] = await Promise.all([
     busesConAlumnosActivos().where(and(eq(buses.id, busId), isNull(buses.eliminadoEn))),
     db.select({ documento: documentosControl, archivo: documentos.nombreOriginal }).from(documentosControl)
       .leftJoin(documentos, and(eq(documentos.id, documentosControl.documentoId), isNull(documentos.eliminadoEn)))
       .where(eq(documentosControl.busId, busId))
       .orderBy(asc(documentosControl.eliminadoEn), asc(documentosControl.fechaVencimiento), asc(documentosControl.id)),
+    leerConfig("calendario.dias_sin_clases"),
   ]);
   if (!ficha) notFound();
   const { bus, totalAlumnos } = ficha;
@@ -53,15 +57,11 @@ export default async function FichaBus({ params, searchParams }: { params: Promi
           <div className="mt-3"><FormularioBus accion={accionGuardarBus.bind(null, busId)} bus={bus} /></div>
         </details>
       </Tarjeta>
-      <Tarjeta titulo="Lista de asistencia">
-        <form action={`/api/buses/${busId}/asistencia`} className="flex flex-wrap items-end gap-3">
-          <Campo etiqueta="Mes de asistencia" nombre="mes" type="month" defaultValue={fecha.slice(0, 7)} required />
-          <Campo etiqueta="Desde el día" nombre="desde" type="number" min="1" max="31" defaultValue="1" required />
-          <button className="rounded-lg bg-marca-700 px-5 py-2.5 font-semibold text-white" name="formato" value="pdf">Descargar lista</button>
-          <button className="campo w-auto font-semibold" name="formato" value="xlsx">Descargar Excel</button>
-        </form>
-        <p className="mt-2 text-sm text-slate-600">Incluye la nómina asignada al bus y casillas de lunes a viernes.</p>
-      </Tarjeta>
+      <section id="asistencia" className="scroll-mt-20">
+        <Tarjeta titulo="Lista de asistencia">
+          <DescargaAsistencia busId={busId} hoy={fecha} diasSinClases={leerDiasSinClases(calendario)} />
+        </Tarjeta>
+      </section>
 
       <section id="documentos" className="grid scroll-mt-20 items-start gap-5 lg:grid-cols-5">
         <Tarjeta titulo="Documentos del bus" className="lg:col-span-3">

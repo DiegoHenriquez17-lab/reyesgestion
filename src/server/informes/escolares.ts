@@ -6,8 +6,9 @@ import { leerConfig } from "@/server/configuracion";
 import { hoy } from "@/server/fechas";
 import { entorno } from "@/server/entorno";
 import { estadoAlumnoEn, INICIO_CONTINUIDAD_2027 } from "@/server/modulos/alumnos";
-import { formatearFechaHora, formatearPeriodo, formatearPesos, nombreCompleto } from "@/lib/formato";
-import { finDeMes } from "@/lib/fechas";
+import { formatearFecha, formatearFechaHora, formatearPesos, nombreCompleto } from "@/lib/formato";
+import { finDeMes, semanaDeAsistencia } from "@/lib/fechas";
+import { describirDiaSinClases, diaCorto, diasHabiles, leerDiasSinClases, TIPO_DIA_SIN_CLASES } from "@/lib/calendario";
 import { formatearRut } from "@/lib/rut";
 import { ESTADO_ALUMNO_ETIQUETA } from "@/lib/constantes";
 import { notaDelAbonoPendiente, observacionReservaPendiente, periodoDeReserva } from "@/lib/reservas";
@@ -47,8 +48,7 @@ export async function fichaImprimible(id: number): Promise<Informe | null> {
   };
 }
 
-export async function informeAsistencia(busId: number, periodo: string, desdeDia = 1): Promise<(Informe & { numeroBus: string; conductor: string | null; periodo: string }) | null> {
-  const fin = finDeMes(periodo);
+export async function informeAsistencia(busId: number, periodo: string, fin = finDeMes(periodo)) {
   // Las nóminas importadas en un solo campo conservan el orden del documento.
   // Si la ficha se corrigió después, prevalecen sus campos actuales.
   const nombreNomina = sql<string>`case when exists (
@@ -60,7 +60,7 @@ export async function informeAsistencia(busId: number, periodo: string, desdeDia
         f_unaccent(lower(trim(concat_ws(' ', ${personas.nombres}, ${personas.apellidos}))))
   ) then trim(concat_ws(' ', ${personas.nombres}, ${personas.apellidos}))
     else trim(concat_ws(' ', ${personas.apellidos}, ${personas.nombres})) end`;
-  const [[bus], nomina, enc] = await Promise.all([
+  const [[bus], nomina, enc, calendario] = await Promise.all([
     db.select().from(buses).where(and(eq(buses.id, busId), isNull(buses.eliminadoEn))),
     db.select({ nombre: nombreNomina, curso: alumnos.curso }).from(alumnos)
       .innerJoin(personas, eq(alumnos.personaId, personas.id))
@@ -71,17 +71,24 @@ export async function informeAsistencia(busId: number, periodo: string, desdeDia
           and(eq(estadoAlumnoEn(periodo), "retirado"), isNotNull(alumnos.fechaRetiro), gte(alumnos.fechaRetiro, periodo)))))
       .orderBy(sql`f_unaccent(lower(${nombreNomina}))`, asc(alumnos.id)),
     datosEncabezadoInforme(),
+    leerConfig("calendario.dias_sin_clases"),
   ]);
   if (!bus) return null;
-  const dias = Array.from({ length: Number(fin.slice(8)) }, (_, i) => i + 1).filter((dia) => {
-    const fecha = new Date(`${periodo.slice(0, 7)}-${String(dia).padStart(2, "0")}T00:00:00Z`);
-    return dia >= desdeDia && fecha.getUTCDay() >= 1 && fecha.getUTCDay() <= 5;
-  });
-  return { ...enc, numeroBus: bus.numero, conductor: bus.conductorNomina, periodo, codigo: "asistencia", titulo: `Asistencia · Bus ${bus.numero}`,
-    subtitulo: `${formatearPeriodo(periodo)} · ${nomina.length} alumno(s) · nómina según asignaciones actuales`,
-    columnas: [{ clave: "n", titulo: "N°", ancho: 5 }, { clave: "alumno", titulo: "Alumno", ancho: 33 },
-      { clave: "curso", titulo: "Curso", ancho: 11 }, ...dias.map((dia) => ({ clave: `dia${dia}`, titulo: String(dia), ancho: 4 }))],
-    secciones: [{ filas: nomina.map((a, i) => ({ n: i + 1, alumno: a.nombre, curso: a.curso })) }],
+  // Lunes a viernes del rango; las semanas completas sin clases (p. ej. vacaciones de invierno) no se imprimen.
+  const todos = diasHabiles(periodo, fin, leerDiasSinClases(calendario));
+  const semanasConClases = new Set(todos.filter((d) => !d.sinClases).map((d) => semanaDeAsistencia(d.fecha).inicio));
+  const dias = todos.filter((d) => semanasConClases.has(semanaDeAsistencia(d.fecha).inicio));
+  const diasConClases = dias.filter((d) => !d.sinClases).length;
+  const rango = formatearFecha(periodo) + " al " + formatearFecha(fin);
+  const sinClases = (fila: FilaInforme) => Object.assign(fila, Object.fromEntries(dias.filter((d) => d.sinClases).map((d) => [d.fecha, "—"])));
+  return { ...enc, numeroBus: bus.numero, conductor: bus.conductorNomina, dias, diasConClases, codigo: "asistencia", titulo: `Asistencia · Bus ${bus.numero}`,
+    subtitulo: `${rango} · ${nomina.length} alumno(s) · ${diasConClases} día(s) con clases · nómina según asignaciones actuales`,
+    columnas: [{ clave: "n", titulo: "N°", ancho: 5 }, { clave: "alumno", titulo: "Alumno", ancho: 40 },
+      { clave: "curso", titulo: "Curso", ancho: 13 }, ...dias.map((d) => ({ clave: d.fecha,
+        titulo: `${diaCorto(d.fecha)} ${formatearFecha(d.fecha).slice(0, 5)}${d.sinClases ? `
+${TIPO_DIA_SIN_CLASES[d.sinClases.tipo]}` : ""}`, ancho: d.sinClases ? 11 : 9 }))],
+    secciones: [{ filas: nomina.map((a, i) => sinClases({ n: i + 1, alumno: a.nombre, curso: a.curso })) }],
+    notas: dias.filter((d) => d.sinClases).map((d) => "Sin clases · " + describirDiaSinClases(d)),
   };
 }
 
