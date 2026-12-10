@@ -83,10 +83,9 @@ export default async function FichaAlumno({ params, searchParams }: { params: Pr
         Revisar reserva de {formatearPeriodo(periodoReserva)}. Observación: {reservaPendiente}
       </Aviso></div>}
 
-      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="mb-6 grid gap-3 sm:grid-cols-3">
         <Indicador etiqueta="Deuda vencida" valor={formatearPesos(resumen.deudaVencida)} detalle={`${resumen.mesesVencidos} mes(es)`} color={resumen.deudaVencida > 0 ? "rojo" : "verde"} />
         <Indicador etiqueta="Por vencer" valor={formatearPesos(resumen.porVencer)} color="amarillo" />
-        <Indicador etiqueta="Total pagado" valor={formatearPesos(resumen.totalPagado)} color="verde" />
         <Indicador etiqueta="Tarifa mensual" valor={alumno.tarifaMensual == null ? "Sin definir" : formatearPesos(alumno.tarifaMensual)} detalle={alumno.diaVencimiento ? `Vence el día ${alumno.diaVencimiento}` : "Vencimiento general"} />
       </div>
 
