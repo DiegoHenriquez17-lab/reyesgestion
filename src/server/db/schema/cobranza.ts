@@ -9,6 +9,7 @@ import {
   ORIGENES_PAGO,
 } from "@/lib/constantes";
 import { marcasDeTiempo } from "./_comun";
+import { buses } from "./flota";
 import { alumnos } from "./alumnos";
 import { documentos, importaciones } from "./documentos";
 import { personas } from "./personas";
@@ -54,6 +55,7 @@ export const pagos = pgTable(
   "pagos",
   {
     id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    busRegistroId: integer().references(() => buses.id),
     fechaPago: date({ mode: "string" }).notNull(),
     monto: integer().notNull(),
     medio: text({ enum: MEDIOS_PAGO }).notNull().default("transferencia"),

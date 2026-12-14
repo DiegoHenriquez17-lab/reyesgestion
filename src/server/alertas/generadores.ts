@@ -357,13 +357,24 @@ const GENERADORES: Record<string, Generador> = {
   },
 };
 
-export function generadorDe(codigo: string): Generador | undefined {
+export function generadorDe(codigo: string, documentos?: Awaited<ReturnType<typeof listarDocumentosControl>>): Generador | undefined {
   if (codigo.startsWith("buses.documento.") || codigo.startsWith("conductores.documento.")) {
     return async (tx, regla, hoy) => {
       const titular = regla.modulo === "buses" ? "bus" : "conductor";
       const tipo = String(regla.parametros.tipo ?? "");
       if (!tipo) return [];
-      return (await listarDocumentosControl(tx, titular, tipo)).flatMap(({ documento, bus, nombres, apellidos }) => {
+      const lista = documentos ?? await listarDocumentosControl(tx, titular, tipo);
+      // Una renovación reemplaza al documento anterior de ese conductor.
+      const ultimas = new Map<number,number>();
+      if (titular === "conductor" && tipo === "Licencia") {
+        for (const {documento:d, conductorActivo} of lista) {
+          if (d.tipo === tipo && d.conductorId && conductorActivo) ultimas.set(d.conductorId,d.id);
+        }
+      }
+      return lista
+        .filter(({documento:d}) => tipo !== "Licencia" || !d.conductorId || ultimas.get(d.conductorId) === d.id)
+        .filter(({ documento: d }) => d.tipo === tipo && (titular === "bus" ? d.busId : d.conductorId) != null)
+        .flatMap(({ documento, bus, nombres, apellidos }) => {
         const dias = diferenciaDias(hoy, documento.fechaVencimiento);
         const nivel = nivelPorUmbral(dias, regla.umbrales);
         return nivel ? [{ ...base(regla, "documento_control", documento.id), nivel,

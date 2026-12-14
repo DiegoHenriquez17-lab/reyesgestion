@@ -1,7 +1,9 @@
 import "server-only";
+import { hoy } from "@/server/fechas";
 import { and, desc, eq, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { db, type DbOTx } from "@/server/db";
-import { acuerdosReserva, alumnos, mensualidades, pagoAplicaciones, pagos, personas } from "@/server/db/schema";
+import { createHash } from "node:crypto";
+import { movimientosBancarios, acuerdosReserva, alumnos, mensualidades, pagoAplicaciones, pagos, personas } from "@/server/db/schema";
 import { auditar, bloquearCobranza, exigirMotivoSiCerrado, type Contexto } from "@/server/auditoria";
 import { esFechaIso, fechaVencimiento, finDeMes, inicioDeMes } from "@/lib/fechas";
 import { rangoPagina, REGISTROS_POR_PAGINA } from "@/lib/paginacion";
@@ -57,6 +59,7 @@ export async function registrarPago(ctx: Contexto, entrada: EntradaPago, txExter
   const ejecutar = async (tx: DbOTx) => {
     await bloquearCobranza(tx);
     const d = esquemaPago.parse(entrada.datos);
+    if (d.fechaPago > hoy()) throw new ErrorNegocio("El pago tiene fecha futura. Usa una reserva programada hasta recibir el dinero.");
     const periodoCerrado = await exigirMotivoSiCerrado(tx, [inicioDeMes(d.fechaPago)], entrada.motivo);
     if (!entrada.permitirDuplicado) {
       const similares = await pagosSimilares(d, undefined, tx);
@@ -144,6 +147,7 @@ async function aplicarPagoEnTx(tx: DbOTx, ctx: Contexto, pagoId: number, aplicac
   const [pago] = await tx.select().from(pagos).where(eq(pagos.id, pagoId));
   if (!pago) throw new ErrorNegocio("El pago no existe.");
   if (pago.anuladoEn) throw new ErrorNegocio("El pago está anulado.");
+  if (pago.fechaPago > hoy()) throw new ErrorNegocio("No puedes conciliar un pago futuro.");
   if (pago.reservaPeriodo) throw new ErrorNegocio("La reserva está asignada a marzo.");
   if (pago.estadoVerificacion === "rechazado") throw new ErrorNegocio("El pago fue rechazado; no se puede conciliar.");
   const validas = aplicaciones.filter((a) => a.monto > 0);
@@ -220,6 +224,7 @@ export async function convertirPagoEnReserva(ctx: Contexto, pagoId: number, peri
   if (!esFechaIso(periodo) || !periodo.endsWith("-03-01")) throw new ErrorNegocio("La reserva corresponde a marzo.");
   await bloquearCobranza(tx);
   const [pago] = await tx.select().from(pagos).where(eq(pagos.id, pagoId));
+  if (pago && pago.fechaPago > hoy()) throw new ErrorNegocio("No puedes abonar una reserva con un pago futuro.");
   if (!pago || pago.anuladoEn || !pago.alumnoId || pago.monto <= 0 || pago.estadoVerificacion !== "verificado") {
     throw new ErrorNegocio("La reserva requiere un pago confirmado asociado a un alumno.");
   }
@@ -327,6 +332,7 @@ export async function cambiarVerificacion(ctx: Contexto, pagoId: number, estado:
     const [p] = await tx.select().from(pagos).where(eq(pagos.id, pagoId));
     if (!p) throw new ErrorNegocio("El pago no existe.");
     if (p.anuladoEn) throw new ErrorNegocio("El pago está anulado.");
+    if (estado === "verificado" && p.fechaPago > hoy()) throw new ErrorNegocio("No puedes verificar un pago futuro.");
     if (p.estadoVerificacion === estado) return p;
     if (p.reservaPeriodo && estado !== "verificado") throw new ErrorNegocio("Para revertir una reserva, anula el pago con su motivo.");
     if (estado === "rechazado") {
@@ -367,6 +373,14 @@ export async function confirmarCruceBancario(ctx: Contexto, tx: DbOTx, pagoId: n
   if (exactas.length !== 1 || exactas[0].id !== pagoId || exactas[0].estadoVerificacion === "rechazado") {
     throw new ErrorNegocio("La coincidencia bancaria cambió. Revisa el pago existente y vuelve a analizar la fila.");
   }
+  const huella = createHash("sha256").update(JSON.stringify([
+    movimiento.numeroOperacion.trim().toUpperCase(), movimiento.fechaPago, movimiento.monto,
+  ])).digest("hex");
+  const [registro] = await tx.insert(movimientosBancarios).values({
+    huella, pagoId, fecha: movimiento.fechaPago, monto: movimiento.monto, numeroOperacion: movimiento.numeroOperacion,
+  }).onConflictDoNothing().returning();
+  if (!registro) throw new ErrorNegocio("Este movimiento bancario ya se utilizó. Revisa el cruce anterior.");
+  await auditar(tx, ctx, { accion: "cruce_bancario", entidad: "pago", entidadId: pagoId, resumen: "Cruce confirmado con movimiento #" + registro.id });
   return cambiarVerificacion(ctx, pagoId, "verificado", motivo, tx);
 }
 

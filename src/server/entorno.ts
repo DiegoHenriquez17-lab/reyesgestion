@@ -7,6 +7,8 @@ import { PROVEEDORES_IA, RESPALDO_IA } from "@/lib/proveedores-ia";
  */
 const esquema = z.object({
   /** "desarrollo" (base de prueba en Docker) u "oficial" (base real en Supabase). Se muestra en la pantalla. */
+  CLIENTE_ID: z.string().regex(/^[a-z0-9-]{2,40}$/).optional(),
+  CLIENTE_PROYECTO: z.string().regex(/^[a-z0-9]{20}$/).optional(),
   APP_ENTORNO: z.enum(["desarrollo", "oficial"]).default("desarrollo"),
   DATABASE_URL: z
     .string()
@@ -45,7 +47,18 @@ const esquema = z.object({
   path: ["STORAGE_DRIVER"], message: "Supabase Storage requiere SUPABASE_URL y SUPABASE_STORAGE_KEY",
 });
 
-const resultado = esquema.safeParse(process.env);
+const resultado = esquema.superRefine((v, ctx) => {
+  if (!v.CLIENTE_ID && !v.CLIENTE_PROYECTO) return;
+  const ref = v.CLIENTE_PROYECTO;
+  const url = URL.parse(v.DATABASE_URL);
+  const coincide = ref && url && (url.hostname === "db."+ref+".supabase.co" ||
+    (url.hostname.endsWith(".pooler.supabase.com") && url.username.endsWith("."+ref)));
+  if (!v.CLIENTE_ID || !coincide || !process.env.APP_EMPRESA?.trim() || !process.env.APP_MARCA?.trim() ||
+    v.APP_ENTORNO !== "oficial" || v.STORAGE_DRIVER !== "supabase" ||
+    v.SUPABASE_URL !== "https://"+ref+".supabase.co" || v.SUPABASE_STORAGE_BUCKET !== v.CLIENTE_ID+"-documentos") {
+    ctx.addIssue({code:"custom",path:["CLIENTE_ID"],message:"Revisa la empresa, marca, base y bucket de la instalación. Deben pertenecer al proyecto exclusivo del cliente."});
+  }
+}).safeParse(process.env);
 if (!resultado.success) {
   const detalle = resultado.error.issues.map((i) => `  - ${i.path.join(".")}: ${i.message}`).join("\n");
   throw new Error(`Configuración inválida en .env.local:\n${detalle}`);

@@ -32,10 +32,10 @@ export default async function LayoutApp({ children }: { children: React.ReactNod
 
   return (
     <div className="min-h-screen">
-      <BarraLateral totalAlertas={conteo?.total ?? 0} empresa={String(empresa)} />
-      <div className="lg:pl-60">
-        <header className="sticky top-0 z-20 flex items-center gap-2 border-b border-slate-200 bg-white/90 px-3 py-2 backdrop-blur sm:px-5">
-          <MenuMovil totalAlertas={conteo?.total ?? 0} />
+      <BarraLateral admin={usuario.rol === "admin"} marca={process.env.APP_MARCA || "Reyes Gestión"} totalAlertas={conteo?.total ?? 0} empresa={String(empresa)} />
+      <div className="lg:pl-60 print:pl-0">
+        <header className="print:hidden sticky top-0 z-20 flex items-center gap-2 border-b border-slate-200 bg-white/90 px-3 py-2 backdrop-blur sm:px-5">
+          <MenuMovil admin={usuario.rol === "admin"} marca={process.env.APP_MARCA || "Reyes Gestión"} totalAlertas={conteo?.total ?? 0} />
           <form action="/buscar" className="relative flex-1 max-w-xl">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
             <input

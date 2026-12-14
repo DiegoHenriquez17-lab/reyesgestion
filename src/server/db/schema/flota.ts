@@ -26,6 +26,22 @@ export const buses = pgTable(
   ],
 );
 
+export const gastosBus = pgTable("gastos_bus", {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  busId: integer().notNull().references(() => buses.id),
+  fecha: date().notNull(),
+  categoria: text().notNull(),
+  detalle: text().notNull(),
+  monto: integer().notNull(),
+  solicitud: text().notNull().unique(),
+  motivoAnulacion: text(),
+  ...marcasDeTiempo,
+  ...eliminacionLogica,
+}, (t) => [
+  check("gastos_bus_monto_ck", sql`${t.monto} > 0`),
+  index("gastos_bus_fecha_bus_idx").on(t.fecha, t.busId),
+]);
+
 export const conductores = pgTable("conductores", {
   id: integer().primaryKey().generatedAlwaysAsIdentity(),
   personaId: integer().notNull().unique().references(() => personas.id),

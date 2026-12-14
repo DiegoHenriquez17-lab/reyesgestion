@@ -1,0 +1,33 @@
+# Gerencia y puesta en marcha por empresa
+
+## Versión local y publicación
+
+La versión local tiene datos de demostración. En una base local vacía llamada `reyes_gerencia_13`, con `DATABASE_URL` apuntando a 127.0.0.1 y `STORAGE_DRIVER=local`, ejecutar `pnpm db:migrar`, `pnpm db:seed`, `pnpm db:demo` y `pnpm test:gerencia`. Definir credenciales de ejemplo en SEED_ADMIN_EMAIL y SEED_ADMIN_PASSWORD antes de la semilla. Las pruebas de banco revierten su transacción. Los tests del asistente simulan los proveedores. `pnpm test:ia` prueba la lectura de comprobantes con respuestas simuladas.
+
+Antes de publicar, hacer una copia reciente y comprobar las credenciales de la instalación. La migración `0009_gerencia.sql` agrega la tabla de gastos, una referencia opcional al bus en pagos y un disparador para registrar el bus en nuevas altas o cambios de alumno. Aplicar `pnpm db:migrar` antes de iniciar la nueva versión. El servidor anterior puede seguir funcionando con estas columnas adicionales si hay que volver al código previo. Evitar ejecutar demo o semilla de desarrollo contra datos de clientes.
+
+## Qué representa cada número
+
+- Caja mensual por fecha efectiva hasta el día de corte en Santiago. Los cobros verificados incluyen dinero sin conciliar. Las reservas con indicios pendientes o futuros requieren revisión. La pantalla no revierte cuotas históricas ni corrige el libro de pagos automáticamente.
+- El saldo es la diferencia entre cobros, devoluciones realizadas, mantenciones y gastos registrados. Registrar personal, combustible y demás costos faltantes. Los importes de cotizaciones o contratos no demuestran que entró dinero. No registrar una mantención dos veces.
+- Pagos antiguos sin bus registrado usan la asignación actual del alumno. Un pago con varios beneficiarios se atribuye al bus del alumno principal. Sin alumno identificado, queda sin asignar. La matrícula y las reservas de la temporada se muestran a la fecha de hoy, incluso si se consulta un mes pasado.
+- Gerencia requiere rol administrador. El asistente envía solo categorías y recuentos para ordenar las prioridades al pulsar el botón. El procesamiento de comprobantes usa el flujo de documentos existente y sí envía los archivos a los proveedores configurados cuando se solicita su análisis. Cada propuesta requiere revisión.
+- Los cruces confirmados por operación, fecha y monto dejan una huella única. La cartola debe importarse. No hay conexión directa al banco ni a chats de WhatsApp.
+
+## Respaldo y recuperación
+
+`pnpm db:integral` usa PG_BIN (directorio de pg_dump y pg_restore), DATABASE_URL, la configuración de Storage y RESPALDO_DIR. En Windows se asume PostgreSQL 18. Usar la conexión de sesión. Para seleccionar explícitamente una configuración usar `node --env-file=.env.cliente --conditions=react-server --require tsx/cjs scripts/db/respaldo-integral.ts` en un entorno limpio. Usar un directorio privado cifrado fuera del repositorio y conservar otra copia independiente. La carpeta final se publica solo después de revisar el índice de base.dump y comparar los hashes SHA-256 de los adjuntos. Las carpetas .incompleto indican que hay que revisar el proceso. No hay rotación automática ni cifrado propio.
+
+Para un ensayo, crear otra base vacía, instalar unaccent y pg_trgm en el mismo esquema de origen (en Supabase, extensions), listar el dump con `pg_restore --list` y excluir la entrada SCHEMA de public si ya existe. Restaurar con `pg_restore --no-owner --no-acl --single-transaction --exit-on-error --use-list=lista --dbname=BASE_AISLADA base.dump`. Si el PostgreSQL local rechaza pg_attver, exportar el SQL a un archivo temporal con pg_restore y excluir únicamente las sentencias ALTER COLUMN SET (pg_attver=…) de esa copia. Aplicar el archivo con psql -X --single-transaction -v ON_ERROR_STOP=1 sobre una base de ensayo vacía. Conservar intacto el dump original. Verificar totales y vínculos. Recuperar los binarios siguiendo manifest.json y comparar cada hash antes de subirlos a un bucket privado nuevo. La copia abarca public, drizzle y documentos registrados. Las claves de conexión, políticas propias de Storage, servicios externos y configuración de infraestructura se administran por separado. Se ensayó la restauración de las bases de demostración y de Reyes en instancias locales aisladas. Los adjuntos de Reyes se verificaron por huella sin copiarlos a otro bucket.
+
+## Resumen para el administrador
+
+`pnpm gerencia:resumen` genera el PDF en memoria y muestra la vista previa. Para habilitar el correo, verificar el remitente y definir BREVO_API_KEY, BREVO_FROM_EMAIL, EMAIL_RESUMEN y opcionalmente BREVO_REPLY_TO_EMAIL. Programar `pnpm gerencia:resumen --enviar` los lunes en el entorno privado del cliente después de aprobar el destinatario. Envía el acumulado del mes y el estado de la temporada. Se reserva una clave por semana en configuracion antes de contactar a Brevo. Ante un envío incierto, contrastar con el historial de Brevo antes de reintentar. Una aceptación no garantiza entrega. Los envíos y la programación están desactivados por defecto.
+
+## Instalación independiente
+
+1. Usar un despliegue, proyecto Supabase, credenciales, dominio y bucket privado exclusivos para cada cliente. No compartir la base de Reyes ni copiar datos de alumnos a la demo comercial.
+2. Definir APP_ENTORNO=oficial, APP_MARCA, APP_EMPRESA, APP_CIUDAD, CLIENTE_ID (por ejemplo transportes-sur), CLIENTE_PROYECTO (referencia Supabase), DATABASE_URL y STORAGE_DRIVER=supabase. Definir SUPABASE_URL, SUPABASE_STORAGE_KEY y SUPABASE_STORAGE_BUCKET como `transportes-sur-documentos` para ese ejemplo. El prefijo debe coincidir con CLIENTE_ID. Las variables CLIENTE_ID y CLIENTE_PROYECTO activan las validaciones adicionales para instalaciones nuevas.
+3. Agregar antes de compilar los archivos opcionales `public/transportes-sur-logo.png` para cotizaciones y `public/transportes-sur-logo-nomina.jpg` para asistencia. Revisar calendario, formatos, tarifas y datos de contacto con cada empresa.
+4. Migrar y ejecutar la semilla oficial en el proyecto nuevo. Crear al primer administrador con acceso restringido durante la habilitación inicial. Deshabilitar REGISTRO_INICIAL_WEB, ejecutar `pnpm cliente:verificar` y probar acceso, permisos y un documento antes de entregar. Este verificador requiere una instalación real con bucket privado. No se ha provisionado un segundo cliente.
+5. Para una mensualidad, separar el alta y capacitación iniciales del servicio recurrente de alojamiento, soporte y recuperación. Para licencia de pago único, presupuestar por separado operación, soporte y actualizaciones. Acordar por escrito titularidad de cuentas, exportación, horas de atención y costos de IA. No se incluyen cobros automáticos ni facturación.

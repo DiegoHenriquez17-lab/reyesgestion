@@ -63,7 +63,7 @@ export default async function PaginaPanel({ searchParams }: { searchParams: Prom
       <div>
         <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-slate-500">{formatearPeriodo(d.periodo)}</h2>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {!temporadaReservas && <><Indicador etiqueta="Esperado del mes" valor={formatearPesos(d.resumen.esperado)} detalle={`${d.resumen.alumnos} mensualidades`} href={`/informes/recaudacion?periodo=${d.periodo.slice(0, 7)}`} />
+          {d.resumen && <><Indicador etiqueta="Esperado del mes" valor={formatearPesos(d.resumen.esperado)} detalle={`${d.resumen.alumnos} mensualidades`} href={`/informes/recaudacion?periodo=${d.periodo.slice(0, 7)}`} />
           <Indicador
             etiqueta="Aplicado a cuotas del mes"
             valor={formatearPesos(d.resumen.recaudado)}
@@ -95,14 +95,14 @@ export default async function PaginaPanel({ searchParams }: { searchParams: Prom
             valor={d.porConciliar?.n ?? 0}
             detalle={`${formatearPesos(d.porConciliar?.monto ?? 0)} recibidos sin aplicar a cuotas`}
             color="amarillo"
-            href="/pagos?conciliacion=no_conciliado"
+            href={`/pagos?conciliacion=no_conciliado&hasta=${hoyStr}`}
           />
           </>}
           <Indicador etiqueta={`Reservas · ${formatearPeriodo(d.reservas.periodo)}`} valor={formatearPesos(d.reservas.monto)}
             detalle={`${d.reservas.n} ${d.reservas.n === 1 ? "abono confirmado" : "abonos confirmados"}`} color="azul"
             href="/informes/reservas" />
           {temporadaReservas && <><Indicador etiqueta="Fecha acordada" valor={d.reservas.acuerdos} detalle="Reservas por cobrar" href="/informes/reservas" />
-            <Indicador etiqueta="Pendientes en notas" valor={d.reservas.revisar} detalle="Revisar antes de contar el abono" color="amarillo" href="/informes/reservas" /></>}
+            <Indicador etiqueta="Reservas por revisar" valor={d.reservas.revisar} detalle="Revisar antes de contar el abono" color="amarillo" href="/informes/reservas" /></>}
         </div>
       </div>
 

@@ -5,8 +5,8 @@ import "./globals.css";
 const inter = Inter({ variable: "--font-inter", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: { default: "Reyes Gestión", template: "%s · Reyes Gestión" },
-  description: "Sistema de gestión integral de Transportes y Turismo Reyes",
+  title: { default: process.env.APP_MARCA || "Reyes Gestión", template: "%s · " + (process.env.APP_MARCA || "Reyes Gestión") },
+  description: "Gestión de transporte escolar y servicios",
   robots: { index: false, follow: false },
 };
 

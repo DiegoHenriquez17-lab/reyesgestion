@@ -9,12 +9,12 @@ import { entorno } from "@/server/entorno";
 import { listarContratos, listarCotizaciones, listarViajes } from "@/server/modulos/operaciones";
 import { conductores, personas } from "@/server/db/schema";
 import { eq } from "drizzle-orm";
-import { readFile } from "node:fs/promises";
+import { logoEmpresa } from "@/server/marca";
 import { informeAPdf } from "./exportar";
 
 export async function documentoOperacionAPdf(informe: Informe, tipo: TipoPlantillaOperacion) {
   return informeAPdf(informe, { vertical: true, cuadricula: tipo === "checklist",
-    logo: tipo === "cotizacion" ? await readFile("public/reyes-logo.png") : undefined });
+    logo: tipo === "cotizacion" ? await logoEmpresa("cotizacion") : undefined });
 }
 
 async function encabezado() {

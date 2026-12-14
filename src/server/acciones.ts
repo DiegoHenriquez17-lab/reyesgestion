@@ -26,12 +26,13 @@ export async function ejecutarAccion<T>(
     const ctx = await contextoAccion(opciones.roles);
     const datos = await fn(ctx);
     if (opciones.alertas !== false) {
-      // Las alertas se actualizan de inmediato para que el panel refleje el cambio
-      try {
-        await recalcularAlertas({ forzar: true });
-      } catch (e) {
-        after(() => console.error("Error al recalcular alertas", e));
-      }
+      after(async () => {
+        try {
+          await recalcularAlertas({ forzar: true });
+        } catch (e) {
+          console.error("Error al recalcular alertas", e);
+        }
+      });
     }
     for (const ruta of opciones.revalidar ?? ["/"]) revalidatePath(ruta, "layout");
     const mensaje = typeof opciones.mensaje === "function" ? opciones.mensaje(datos) : opciones.mensaje;

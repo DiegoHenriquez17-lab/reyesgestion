@@ -5,6 +5,7 @@ import { alertas, configuracion, reglasAlerta } from "@/server/db/schema";
 import { CONFIG_POR_DEFECTO, guardarConfig } from "@/server/configuracion";
 import { hoy as hoyServidor } from "@/server/fechas";
 import { NIVEL_ALERTA_PESO } from "@/lib/constantes";
+import { listarDocumentosControl } from "@/server/modulos/flota";
 import { generadorDe, type AlertaCandidata } from "./generadores";
 
 const CLAVE_ULTIMA_EJECUCION = "alertas.ultima_ejecucion";
@@ -50,8 +51,9 @@ export async function recalcularAlertas(opciones: { forzar?: boolean } = {}): Pr
     const inactivas = reglas.filter((r) => !r.activa).map((r) => r.codigo);
 
     const candidatas: AlertaCandidata[] = [];
+    const documentos = activas.some(r => r.codigo.includes(".documento.")) ? await listarDocumentosControl(tx) : [];
     for (const regla of activas) {
-      candidatas.push(...(await generadorDe(regla.codigo)!(tx, regla, hoy)));
+      candidatas.push(...(await generadorDe(regla.codigo, documentos)!(tx, regla, hoy)));
     }
 
     const codigos = activas.map((r) => r.codigo);
@@ -73,6 +75,7 @@ export async function recalcularAlertas(opciones: { forzar?: boolean } = {}): Pr
         continue;
       }
       let estado = e.estado;
+      if (c.reglaCodigo === "conductores.documento.licencia" && c.fechaReferencia && c.fechaReferencia < hoy) estado = "activa";
       if (e.estado === "resuelta") estado = "activa";
       if (e.estado === "pospuesta" && e.pospuestaHasta && e.pospuestaHasta <= hoy) estado = "activa";
       if (

@@ -12,7 +12,7 @@ const grisCabecera = "#8A94A6";
 const grisDia = "#E2E5EA";
 
 /** Una página (o más, si la nómina es larga) por cada semana de lunes a viernes. */
-export function pdfNomina(nomina: Nomina, fecha: string, logo: Uint8Array) {
+export function pdfNomina(nomina: Nomina, fecha: string, logo?: Uint8Array) {
   const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "letter" });
   const filas = nomina.secciones[0].filas;
   const semanas = new Map<string, DiaAsistencia[]>();
@@ -21,7 +21,7 @@ export function pdfNomina(nomina: Nomina, fecha: string, logo: Uint8Array) {
     if (!semanas.has(lunes)) semanas.set(lunes, []);
     semanas.get(lunes)!.push(dia);
   }
-  const lugarFecha = "CHILLÁN, " + formatearFecha(fecha);
+  const lugarFecha = (process.env.APP_CIUDAD ? process.env.APP_CIUDAD.toUpperCase()+", " : process.env.APP_EMPRESA ? "" : "CHILLÁN, ") + formatearFecha(fecha);
   const centro = doc.internal.pageSize.getWidth() / 2;
   const margen = 32;
   const ancho = centro * 2 - 2 * margen;
@@ -75,7 +75,7 @@ export function pdfNomina(nomina: Nomina, fecha: string, logo: Uint8Array) {
       alternateRowStyles: { fillColor: "#EBF1F9" },
       columnStyles: { 0: { cellWidth: 34, fontStyle: "bold" }, 1: { cellWidth: 318, halign: "left" }, 2: { cellWidth: 90, fontSize: 12 } },
       willDrawPage: () => {
-        doc.addImage(logo, "JPEG", 625, 25, 132, 54);
+        if (logo) doc.addImage(logo, "JPEG", 625, 25, 132, 54);
         doc.setFont("helvetica", "normal").setFontSize(10).setTextColor("#444444").text(lugarFecha, margen, 33);
         doc.setFont("helvetica", "bold").setFontSize(20).setTextColor(azul).text("Nómina de asistencia · Bus " + nomina.numeroBus, margen, 54);
         doc.setFontSize(15).text(rango, margen, 74);
@@ -87,7 +87,7 @@ export function pdfNomina(nomina: Nomina, fecha: string, logo: Uint8Array) {
           doc.setDrawColor("#1F3A6B").setLineWidth(1.2).rect(cell.x + (cell.width - 15) / 2, cell.y + (cell.height - 15) / 2, 15, 15);
       },
       didDrawPage: () => {
-        doc.setTextColor(verde).setFont("helvetica", "bold").setFontSize(10).text("Transportes y Turismo Reyes", margen, 585);
+        doc.setTextColor(verde).setFont("helvetica", "bold").setFontSize(10).text(nomina.empresa, margen, 585);
         doc.text("Página " + doc.getNumberOfPages(), ancho + margen, 585, { align: "right" });
         if (!filas.length) doc.setTextColor(azul).setFontSize(10).text("Sin alumnos vigentes para este bus en el período.", margen + 4, inicioTabla + 49);
       },

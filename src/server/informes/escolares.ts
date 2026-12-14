@@ -102,8 +102,9 @@ export async function listarReservasYObservaciones(temporada: number, tx: DbOTx 
       .leftJoin(pagos, and(eq(pagos.alumnoId, alumnos.id), eq(pagos.reservaPeriodo, periodo), isNull(pagos.anuladoEn), eq(pagos.estadoVerificacion, "verificado")))
       .where(and(isNull(alumnos.eliminadoEn), isNull(personas.eliminadoEn), or(isNotNull(pagos.id), eq(estadoAlumnoEn(periodo), "activo"))))
       .orderBy(asc(buses.numero), asc(personas.apellidos), asc(personas.nombres), asc(alumnos.id));
+  const corte = hoy();
   return lista.map((a) => ({ ...a, programada: Boolean(a.fechaAcuerdo && !a.cumplido && !a.reservaId),
-    observacionPendiente: notaDelAbonoPendiente(a.notaPago, temporada) ?? (a.cumplido ? null : observacionReservaPendiente(temporada, a.nota, a.notaPersona)) }));
+    observacionPendiente: a.fecha && a.fecha > corte ? "Fecha de pago futura. Confirma si es un acuerdo pendiente." : notaDelAbonoPendiente(a.notaPago, temporada) ?? (a.cumplido ? null : observacionReservaPendiente(temporada, a.nota, a.notaPersona)) }));
 }
 
 export async function informeReservas(anio?: number): Promise<Informe> {
@@ -123,7 +124,7 @@ export async function informeReservas(anio?: number): Promise<Informe> {
 
   }
   return { ...enc, codigo: "reservas", titulo: `Reservas de marzo ${temporada}`,
-    indicadores: [{ etiqueta: "Pagadas", valor: cobradas.length }, { etiqueta: "Pendientes en notas", valor: revisar.length },
+    indicadores: [{ etiqueta: "Pagadas", valor: cobradas.length }, { etiqueta: "Por revisar", valor: revisar.length },
       { etiqueta: "Recaudado", valor: cobradas.reduce((s, f) => s + Number(f.monto), 0), tipo: "pesos", destacado: true },
       { etiqueta: "Con fecha acordada", valor: pendientes.length }],
     columnas: [{ clave: "alumno", titulo: "Alumno", ancho: 35 }, { clave: "bus", titulo: "Bus" }, { clave: "estado", titulo: "Estado" },

@@ -15,6 +15,7 @@ export function CargaComprobantes() {
   const [ocupado, ocupar] = useState(false);
   const [alerta, avisar] = useState("");
   const [procesado, mostrar] = useState<number | null>(null);
+  const [auto, activar] = useState(false);
   const siguiente = useRef(0);
 
   function agregar(archivos: File[]) {
@@ -24,14 +25,16 @@ export function CargaComprobantes() {
     const disponible = Math.max(0, LIMITE - lista.length);
     avisar(aceptados.length < archivos.length ? "Los comprobantes deben ser fotos o PDF."
       : aceptados.length > disponible ? `Puedes analizar hasta ${LIMITE} archivos por tanda.` : "");
-    cambiar((actual) => [...actual, ...entradas.slice(0, disponible)]);
+    const nuevas = entradas.slice(0, disponible);
+    cambiar((actual) => [...actual, ...nuevas]);
+    if (auto && nuevas.length) void analizar(nuevas);
   }
 
-  async function analizar() {
+  async function analizar(tanda: Entrada[]) {
     ocupar(true);
-    avisar("");
+    if (tanda === lista) avisar("");
     try {
-      for (const fila of lista.filter((f) => !f.importacion)) {
+      for (const fila of tanda.filter((f) => !f.importacion)) {
         mostrar(fila.id);
         const datos = new FormData();
         datos.set("archivo", fila.archivo);
@@ -52,6 +55,10 @@ export function CargaComprobantes() {
   }
 
   return <div className="space-y-4">
+    <label className="flex items-center gap-2 text-sm font-medium">
+      <input type="checkbox" checked={auto} disabled={ocupado} onChange={e=>activar(e.target.checked)} />
+      Analizar con IA al agregar archivos. Cada pago requiere tu confirmación.
+    </label>
     <label className="tarjeta flex min-h-36 cursor-pointer flex-col items-center justify-center gap-2 border-2 border-dashed p-5 text-center focus-within:border-marca-500"
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => { e.preventDefault(); agregar(Array.from(e.dataTransfer.files)); }}
@@ -75,6 +82,6 @@ export function CargaComprobantes() {
       </li>)}
     </ul>}
     <button type="button" className={clasesBoton({ variante: "primario" })} disabled={ocupado || !lista.some((f) => !f.importacion)}
-      onClick={analizar}>{ocupado ? "Analizando comprobantes…" : "Analizar comprobantes"}</button>
+      onClick={() => analizar(lista)}>{ocupado ? "Analizando comprobantes…" : "Analizar comprobantes"}</button>
   </div>;
 }

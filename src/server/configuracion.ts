@@ -9,7 +9,7 @@ import { configuracion } from "@/server/db/schema";
  * Este es el ÚNICO lugar donde viven estos valores por defecto.
  */
 export const CONFIG_POR_DEFECTO = {
-  "empresa.nombre": { valor: "Transportes y Turismo Reyes", descripcion: "Nombre que aparece en informes y documentos." },
+  "empresa.nombre": { valor: process.env.APP_EMPRESA || "Transportes y Turismo Reyes", descripcion: "Nombre que aparece en informes y documentos." },
   "empresa.rut": { valor: "", descripcion: "RUT de la empresa para encabezados de informes." },
   "cobranza.dia_vencimiento": { valor: 5, descripcion: "Día del mes en que vence la mensualidad (si el alumno no tiene uno propio)." },
   "cobranza.meses_cobro": {

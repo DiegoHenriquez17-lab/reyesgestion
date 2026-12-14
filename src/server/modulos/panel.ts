@@ -3,6 +3,7 @@ import { and, asc, desc, eq, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@/server/db";
 import { alertas, alumnos, mensualidades, pagos, recordatorios, reglasAlerta } from "@/server/db/schema";
 import { hoy, periodoActual } from "@/server/fechas";
+import { entradasCaja } from "./caja";
 import { finDeMes } from "@/lib/fechas";
 import { listarReservasYObservaciones } from "@/server/informes/escolares";
 import { periodoDeReserva } from "@/lib/reservas";
@@ -14,9 +15,10 @@ export async function datosPanel() {
   const periodo = periodoActual();
   const hoyStr = hoy();
   const marzo = periodoDeReserva(hoyStr);
-  const [resumen, tendencia, porVerificar, porConciliar, morosos, activas, reglas, proximos, [caja], listaReservas] = await Promise.all([
-    resumenRecaudacion(periodo),
-    tendenciaRecaudacion(6),
+  const enReservas = ["12","01","02"].includes(periodo.slice(5, 7));
+  const [resumen, tendencia, porVerificar, porConciliar, morosos, activas, reglas, proximos, entradas, listaReservas] = await Promise.all([
+    enReservas ? null : resumenRecaudacion(periodo),
+    enReservas ? [] : tendenciaRecaudacion(6),
     db
       .select({ n: sql<number>`count(*)::int`, monto: sql<number>`coalesce(sum(${pagos.monto}),0)::int` })
       .from(pagos)
@@ -24,7 +26,7 @@ export async function datosPanel() {
     db
       .select({ n: sql<number>`count(*)::int`, monto: sql<number>`coalesce(sum(${pagos.monto} - ${pagos.montoAplicado}),0)::int` })
       .from(pagos)
-      .where(and(isNull(pagos.anuladoEn), eq(pagos.estadoVerificacion, "verificado"), ne(pagos.estadoConciliacion, "conciliado"))),
+      .where(and(isNull(pagos.anuladoEn), eq(pagos.estadoVerificacion, "verificado"), sql`${pagos.fechaPago} <= ${hoyStr}`, ne(pagos.estadoConciliacion, "conciliado"))),
     db
       .select({
         alumnos: sql<number>`count(distinct ${mensualidades.alumnoId})::int`,
@@ -42,11 +44,7 @@ export async function datosPanel() {
     db.select().from(alertas).where(eq(alertas.estado, "activa")).orderBy(desc(alertas.ultimaVez)),
     db.select({ codigo: reglasAlerta.codigo, nombre: reglasAlerta.nombre }).from(reglasAlerta),
     db.select().from(recordatorios).where(eq(recordatorios.estado, "pendiente")).orderBy(asc(recordatorios.fecha)).limit(5),
-    db.select({
-      monto: sql<number>`coalesce(sum(${pagos.monto}),0)::int`,
-      reservas: sql<number>`coalesce(sum(${pagos.monto}) filter (where ${pagos.reservaPeriodo} is not null),0)::int`,
-    }).from(pagos).where(and(isNull(pagos.anuladoEn), eq(pagos.estadoVerificacion, "verificado"),
-      sql`${pagos.fechaPago} between ${periodo} and ${finDeMes(periodo)}`)),
+    enReservas ? [] : entradasCaja(periodo, finDeMes(periodo)),
     listarReservasYObservaciones(Number(marzo.slice(0, 4))),
   ]);
 
@@ -70,7 +68,7 @@ export async function datosPanel() {
     tendencia,
     porVerificar: porVerificar[0],
     porConciliar: porConciliar[0],
-    caja,
+    caja: { monto: entradas.reduce((s, e) => s + e.monto, 0), reservas: entradas.reduce((s, e) => s + (e.reserva ? e.monto : 0), 0) },
     reservas: {
       periodo: marzo,
       monto: listaReservas.reduce((s, a) => s + (a.reservaId && !a.observacionPendiente ? a.pago ?? 0 : 0), 0),

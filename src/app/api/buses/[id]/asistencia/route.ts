@@ -2,7 +2,7 @@ import { obtenerUsuarioActual } from "@/server/auth/sesion";
 import { hoy } from "@/server/fechas";
 import { informeAsistencia } from "@/server/informes/escolares";
 import { pdfNomina } from "@/server/informes/nomina-asistencia";
-import { readFile } from "node:fs/promises";
+import { logoEmpresa } from "@/server/marca";
 import { informeAExcel } from "@/server/informes/exportar";
 import { aPeriodo, esFechaIso, finDeMes, semanaDeAsistencia } from "@/lib/fechas";
 import { formatearFecha } from "@/lib/formato";
@@ -40,7 +40,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   }
   const excel = query.get("formato") === "xlsx";
   const nombre = `asistencia-bus-${informe.numeroBus.replace(/[^a-z0-9_-]/gi, "_")}-${tipo === "semana" ? `semana-${inicio}-al-${fin}` : inicio.slice(0, 7)}.${excel ? "xlsx" : "pdf"}`;
-  const contenido = excel ? await informeAExcel(informe, true) : pdfNomina(informe, actual, await readFile("public/reyes-logo-nomina.jpg"));
+  const contenido = excel ? await informeAExcel(informe, true) : pdfNomina(informe, actual, await logoEmpresa("nomina"));
   return new Response(new Uint8Array(contenido), { headers: {
     "Content-Type": excel ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : "application/pdf",
     "Content-Disposition": `attachment; filename="${nombre}"`,

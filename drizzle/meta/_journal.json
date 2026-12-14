@@ -64,6 +64,13 @@
       "when": 1796775504068,
       "tag": "0008_temporada_y_acuerdos_reserva",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797212575512,
+      "tag": "0009_gerencia",
+      "breakpoints": true
     }
   ]
 }

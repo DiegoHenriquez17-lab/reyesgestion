@@ -26,7 +26,7 @@ export async function listarConductores(tx: DbOTx = db) {
 }
 
 export async function listarDocumentosControl(tx: DbOTx = db, titular?: "bus" | "conductor", tipo?: string) {
-  return tx.select({ documento: documentosControl, bus: buses.numero, nombres: personas.nombres, apellidos: personas.apellidos })
+  return tx.select({ documento: documentosControl, bus: buses.numero, conductorActivo: conductores.activo, nombres: personas.nombres, apellidos: personas.apellidos })
     .from(documentosControl).leftJoin(buses, eq(buses.id, documentosControl.busId))
     .leftJoin(conductores, eq(conductores.id, documentosControl.conductorId)).leftJoin(personas, eq(personas.id, conductores.personaId))
     .where(and(isNull(documentosControl.eliminadoEn), isNull(buses.eliminadoEn), isNull(personas.eliminadoEn),

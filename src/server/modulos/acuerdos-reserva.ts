@@ -1,4 +1,5 @@
 import "server-only";
+import { hoy } from "@/server/fechas";
 import { and, eq, isNull, ne } from "drizzle-orm";
 import { db, type DbOTx } from "@/server/db";
 import { acuerdosReserva as acuerdos, alumnos, devoluciones, mensualidades, pagoAplicaciones, pagos } from "@/server/db/schema";
@@ -45,6 +46,7 @@ async function cuotaDeReserva(tx: DbOTx, pago: Pago) {
 
 export async function editarAbono(tx: DbOTx, ctx: Contexto, pago: Pago, datos: unknown, motivo: string) {
   const d = esquemaPago.parse(datos);
+  if (d.fechaPago > hoy()) throw new ErrorNegocio("El pago tiene fecha futura. Usa una reserva programada hasta recibir el dinero.");
   if (!motivo.trim()) throw new ErrorNegocio("Indica el motivo de la corrección.");
   const { cuota, aplicacion } = await cuotaDeReserva(tx, pago);
   if (d.monto > cuota.monto - cuota.montoPagado + aplicacion.monto) throw new ErrorNegocio("El abono supera el saldo disponible de marzo.");
