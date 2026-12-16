@@ -1,10 +1,13 @@
 "use client";
 
-import { BotonEnviar, Campo, Formulario } from "@/components/ui/formularios";
+import { AreaTexto, BotonEnviar, Campo, Formulario } from "@/components/ui/formularios";
 import { nombreMes } from "@/lib/formato";
 import { accionGuardarGeneral } from "./acciones";
 
-type Valores = { empresaNombre: string; empresaRut: string; dia: number; meses: number[]; coincidencia: number; intervalo: number };
+type Valores = {
+  empresaNombre: string; empresaRut: string; dia: number; meses: number[]; coincidencia: number; intervalo: number;
+  emisorNombre: string; emisorCargo: string; correoEmpresa: string;
+};
 
 export function FormularioGeneral({ valores }: { valores: Valores }) {
   return (
@@ -35,6 +38,13 @@ export function FormularioGeneral({ valores }: { valores: Valores }) {
             </label>
           ))}
         </div>
+      </div>
+      <div className="grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2">
+        <p className="etiqueta sm:col-span-2">Comprobantes de pago y avisos por correo</p>
+        <Campo etiqueta="Quién firma los comprobantes" nombre="emisor_nombre" defaultValue={valores.emisorNombre} required />
+        <AreaTexto etiqueta="Cargo (una línea por renglón)" nombre="emisor_cargo" defaultValue={valores.emisorCargo} rows={2} />
+        <Campo etiqueta="Correo de la empresa para avisos de alumnos nuevos" nombre="correo_empresa" type="email" defaultValue={valores.correoEmpresa}
+          ayuda="Si lo dejas vacío, el aviso llega al correo de respuesta configurado en Brevo." className="sm:col-span-2" />
       </div>
       <BotonEnviar>Guardar configuración</BotonEnviar>
     </Formulario>

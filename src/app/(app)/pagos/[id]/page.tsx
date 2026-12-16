@@ -6,7 +6,7 @@ import { requerirUsuario } from "@/server/auth/sesion";
 import { obtenerPago } from "@/server/modulos/pagos";
 import { sugerirConciliacion, umbralSugerencia } from "@/server/modulos/conciliacion";
 import { listarAlumnos } from "@/server/modulos/alumnos";
-import { AccionConMotivo } from "@/components/ui/acciones";
+import { AccionConMotivo, BotonAccion } from "@/components/ui/acciones";
 import { Aviso, DatoFicha, EncabezadoPagina, Pesos, Tarjeta } from "@/components/ui/basicos";
 import { EstadoPagoInsignia } from "@/components/ui/estados";
 import { MEDIO_PAGO_ETIQUETA, ORIGEN_PAGO_ETIQUETA } from "@/lib/constantes";
@@ -17,6 +17,8 @@ import { hoy } from "@/server/fechas";
 import { BotonEnviar, Campo, Formulario, Selector } from "@/components/ui/formularios";
 import { accionAdjuntarComprobante, accionAnularPago, accionConciliar, accionMensualidadesDeAlumno, accionQuitarAplicacion, accionReservaDesdePago, accionVerificar } from "../acciones";
 import { ConciliacionManual, TarjetaSugerencia } from "./conciliacion";
+import { comprobanteDePago, motivoNoEmitible, numeroComprobante } from "@/server/modulos/comprobantes";
+import { accionEmitirComprobante } from "../../comprobantes/acciones";
 
 export default async function DetallePago({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ registrado?: string; pagina?: string }> }) {
   const usuario = await requerirUsuario();
@@ -24,6 +26,8 @@ export default async function DetallePago({ params, searchParams }: { params: Pr
   const sp = await searchParams;
   const pago = await obtenerPago(Number(id));
   if (!pago) notFound();
+  const comprobante = await comprobanteDePago(pago.id);
+  const noEmitible = motivoNoEmitible(pago);
   const { filas: aplicaciones, rango } = cortarPagina(pago.aplicaciones, sp.pagina);
   const puedeEditar = usuario.rol !== "consulta";
   const disponible = pago.monto - pago.montoAplicado;
@@ -151,6 +155,29 @@ export default async function DetallePago({ params, searchParams }: { params: Pr
         </div>
 
         <div className="space-y-6">
+          <Tarjeta titulo="Comprobante de pago">
+            {comprobante ? (
+              <div className="space-y-3 text-sm">
+                <p>
+                  <span className="font-semibold">N° {numeroComprobante(comprobante.numero)}</span> · emitido el {formatearFecha(comprobante.fechaEmision)}
+                  {pago.anuladoEn && <span className="block text-red-700">El pago se anuló después: el PDF lo indica.</span>}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <a href={`/api/comprobantes/${comprobante.numero}`} target="_blank" className="rounded-lg bg-marca-700 px-4 py-2 font-semibold text-white">Ver e imprimir</a>
+                  <a href={`/api/comprobantes/${comprobante.numero}?descargar=1`} className="campo w-auto font-semibold">Descargar PDF</a>
+                </div>
+              </div>
+            ) : noEmitible ? (
+              <p className="text-sm text-slate-600">{noEmitible}</p>
+            ) : puedeEditar ? (
+              <div className="space-y-2 text-sm">
+                <p className="text-slate-600">Genera el comprobante institucional en PDF (A4) con los datos registrados de este pago. Recibe un número correlativo único.</p>
+                <BotonAccion accion={accionEmitirComprobante.bind(null, pago.id)} variante="exito">Emitir comprobante</BotonAccion>
+              </div>
+            ) : (
+              <p className="text-sm text-slate-600">Aún no se emite el comprobante de este pago.</p>
+            )}
+          </Tarjeta>
           {puedeReservar && <Tarjeta titulo="Asignar como reserva">
             <Formulario accion={accionReservaDesdePago.bind(null, pago.id)}>
               <p className="text-sm text-slate-600">Aplica este abono a {formatearPeriodo(periodoDeReserva(hoy()))}.</p>
@@ -185,7 +212,7 @@ export default async function DetallePago({ params, searchParams }: { params: Pr
             </Tarjeta>
           )}
 
-          <Tarjeta titulo="Comprobante">
+          <Tarjeta titulo="Voucher recibido">
             {puedeEditar && !pago.anuladoEn && !pago.documentoId && <Formulario accion={accionAdjuntarComprobante.bind(null, pago.id)}>
               <Campo etiqueta="Adjuntar comprobante al pago" nombre="comprobante" type="file" accept="image/*,application/pdf" required />
               <BotonEnviar variante="secundario" tamano="sm">Guardar comprobante</BotonEnviar>

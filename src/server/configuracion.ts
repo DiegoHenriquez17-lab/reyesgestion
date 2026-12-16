@@ -21,6 +21,15 @@ export const CONFIG_POR_DEFECTO = {
     descripcion: "Coincidencia mínima de nombre (0 a 1) para SUGERIR un alumno al conciliar un pago.",
   },
   "alertas.intervalo_minutos": { valor: 5, descripcion: "Cada cuántos minutos se recalculan las alertas automáticamente." },
+  "comprobante.emisor_nombre": { valor: "Jorge Henríquez Millañir", descripcion: "Nombre de quien firma los comprobantes de pago." },
+  "comprobante.emisor_cargo": {
+    valor: "Técnico Superior Jurídico\nEncargado de Recursos Humanos",
+    descripcion: "Cargo de quien firma los comprobantes (una línea por renglón).",
+  },
+  "notificaciones.correo_empresa": {
+    valor: "",
+    descripcion: "Correo de la empresa que recibe el aviso de cada alumno nuevo. Vacío = el correo de respuesta de Brevo.",
+  },
   // Feriados 2027 según leyes vigentes (feriados.cl, revisado 08-12-2026) y calendario escolar Mineduc 2027 de Ñuble.
   "calendario.dias_sin_clases": {
     valor: [

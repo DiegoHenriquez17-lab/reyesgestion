@@ -14,6 +14,31 @@ function configuracionBrevo() {
 
 export const correoHabilitado = () => configuracionBrevo() !== null;
 
+/** Dirección donde la empresa recibe avisos internos: la configurada o, si no hay, la de respuesta de Brevo. */
+export function correoInternoPorDefecto() {
+  return configuracionBrevo()?.respondeA ?? null;
+}
+
+/** Envío simple con Brevo (sin adjuntos). Devuelve el identificador del mensaje. */
+export async function enviarCorreo(datos: { destino: string; remitenteNombre: string; asunto: string; html: string; texto: string; solicitud?: string }) {
+  const config = configuracionBrevo();
+  if (!config) throw new ErrorNegocio("Configura el remitente y la clave de Brevo para enviar correos.");
+  const destino = correo.safeParse(datos.destino.trim());
+  if (!destino.success) throw new ErrorNegocio("El correo de destino no es válido.");
+  const respuesta = await fetch("https://api.brevo.com/v3/smtp/email", {
+    method: "POST", headers: { "api-key": config.clave, "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify({
+      sender: { name: datos.remitenteNombre, email: config.remitente }, replyTo: { email: config.respondeA },
+      to: [{ email: destino.data }], subject: datos.asunto, htmlContent: datos.html, textContent: datos.texto,
+      ...(datos.solicitud ? { headers: { idempotencyKey: datos.solicitud } } : {}),
+    }),
+    cache: "no-store", redirect: "error", signal: AbortSignal.timeout(12_000),
+  });
+  const cuerpo = await respuesta.json().catch(() => null) as { messageId?: string; message?: string } | null;
+  if (!respuesta.ok || !cuerpo?.messageId) throw new Error(`Brevo respondió ${respuesta.status}: ${cuerpo?.message ?? "sin detalle"}`);
+  return cuerpo.messageId;
+}
+
 export async function enviarCorreoDocumento(datos: {
   destino: string; empresa: string; asunto: string; mensaje: string;
   nombreArchivo: string; pdf: Buffer; solicitud: string;

@@ -16,6 +16,7 @@ import {
   LayoutDashboard,
   Lock,
   Menu,
+  ReceiptText,
   Route,
   Search,
   Settings,
@@ -42,6 +43,7 @@ const SECCIONES = [
     items: [
       { href: "/alumnos", texto: "Alumnos", icono: Users },
       { href: "/pagos", texto: "Pagos", icono: Wallet },
+      { href: "/comprobantes", texto: "Comprobantes de pago", icono: ReceiptText },
       { href: "/mensualidades", texto: "Mensualidades", icono: CalendarCheck },
       { href: "/informes", texto: "Informes", icono: FileBarChart },
       { href: "/cierres", texto: "Cierre de mes", icono: Lock },

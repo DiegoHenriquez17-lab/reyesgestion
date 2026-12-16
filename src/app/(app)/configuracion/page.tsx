@@ -23,6 +23,9 @@ export default async function PaginaConfiguracion() {
     "cobranza.meses_cobro",
     "conciliacion.coincidencia_minima",
     "alertas.intervalo_minutos",
+    "comprobante.emisor_nombre",
+    "comprobante.emisor_cargo",
+    "notificaciones.correo_empresa",
   ]);
   return (
     <>
@@ -49,6 +52,9 @@ export default async function PaginaConfiguracion() {
                 meses: (c["cobranza.meses_cobro"] as number[]) ?? [],
                 coincidencia: Number(c["conciliacion.coincidencia_minima"]),
                 intervalo: Number(c["alertas.intervalo_minutos"]),
+                emisorNombre: String(c["comprobante.emisor_nombre"] ?? ""),
+                emisorCargo: String(c["comprobante.emisor_cargo"] ?? ""),
+                correoEmpresa: String(c["notificaciones.correo_empresa"] ?? ""),
               }}
             />
           ) : (

@@ -71,6 +71,13 @@
       "when": 1797212575512,
       "tag": "0009_gerencia",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797385504931,
+      "tag": "0010_comprobantes_pago",
+      "breakpoints": true
     }
   ]
 }

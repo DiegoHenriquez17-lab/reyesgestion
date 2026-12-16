@@ -1,6 +1,9 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { headers } from "next/headers";
+import { after } from "next/server";
+import { notificarAlumnoNuevo } from "@/server/notificaciones";
 import { ejecutarAccion } from "@/server/acciones";
 import {
   actualizarFichaAlumno,
@@ -96,7 +99,7 @@ async function guardarNuevoAlumno(personaId: number | null, fd: FormData): Promi
         }
       }
       const apNombre = String(o.apNombres ?? "").trim();
-      return crearAlumno(ctx, {
+      const creado = await crearAlumno(ctx, {
         personaId: personaExistenteId,
         persona: datosPersona,
         completarPersona: !!personaExistenteId,
@@ -117,6 +120,11 @@ async function guardarNuevoAlumno(personaId: number | null, fd: FormData): Promi
             }
           : null,
       });
+      // Aviso por correo a la empresa, después de responder (si falla, el registro ya quedó guardado).
+      const h = await headers();
+      const origen = h.get("origin") ?? (h.get("host") ? `${h.get("x-forwarded-proto") ?? "https"}://${h.get("host")}` : null);
+      after(() => notificarAlumnoNuevo(creado.id, ctx.usuarioNombre, origen));
+      return creado;
     },
     { revalidar: ["/alumnos", "/buses", "/buscar", "/"] },
   );

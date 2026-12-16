@@ -22,10 +22,18 @@ export async function accionGuardarGeneral(_: unknown, fd: FormData) {
       const coincidencia = Number(fd.get("coincidencia"));
       if (!(coincidencia > 0 && coincidencia <= 1)) throw new ErrorNegocio("La coincidencia mínima debe estar entre 0,1 y 1.");
       const intervalo = Number(fd.get("intervalo"));
+      const emisorNombre = String(fd.get("emisor_nombre") ?? "").trim();
+      const emisorCargo = String(fd.get("emisor_cargo") ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean).join("\n");
+      const correoEmpresa = String(fd.get("correo_empresa") ?? "").trim().toLowerCase();
+      if (!emisorNombre) throw new ErrorNegocio("Escribe el nombre de quien firma los comprobantes.");
+      if (correoEmpresa && !z.email().safeParse(correoEmpresa).success) throw new ErrorNegocio("El correo de avisos de la empresa no es válido.");
       const antes = {
         nombre: await leerConfig("empresa.nombre"),
         dia: await leerConfig("cobranza.dia_vencimiento"),
         meses: await leerConfig("cobranza.meses_cobro"),
+        emisorNombre: await leerConfig("comprobante.emisor_nombre"),
+        emisorCargo: await leerConfig("comprobante.emisor_cargo"),
+        correoEmpresa: await leerConfig("notificaciones.correo_empresa"),
       };
       await db.transaction(async (tx) => {
         await guardarConfig("empresa.nombre", String(fd.get("empresa_nombre") ?? "").trim(), ctx.usuarioId, tx);
@@ -34,7 +42,10 @@ export async function accionGuardarGeneral(_: unknown, fd: FormData) {
         await guardarConfig("cobranza.meses_cobro", meses.sort((a, b) => a - b), ctx.usuarioId, tx);
         await guardarConfig("conciliacion.coincidencia_minima", coincidencia, ctx.usuarioId, tx);
         await guardarConfig("alertas.intervalo_minutos", Number.isFinite(intervalo) && intervalo > 0 ? intervalo : 5, ctx.usuarioId, tx);
-        await auditar(tx, ctx, { accion: "configurar", entidad: "configuracion", resumen: "Configuración general", antes, despues: { nombre: fd.get("empresa_nombre"), dia, meses } });
+        await guardarConfig("comprobante.emisor_nombre", emisorNombre, ctx.usuarioId, tx);
+        await guardarConfig("comprobante.emisor_cargo", emisorCargo, ctx.usuarioId, tx);
+        await guardarConfig("notificaciones.correo_empresa", correoEmpresa, ctx.usuarioId, tx);
+        await auditar(tx, ctx, { accion: "configurar", entidad: "configuracion", resumen: "Configuración general", antes, despues: { nombre: fd.get("empresa_nombre"), dia, meses, emisorNombre, emisorCargo, correoEmpresa } });
       });
     },
     { roles: ["admin"], revalidar: ["/configuracion", "/"], mensaje: "Configuración guardada." },

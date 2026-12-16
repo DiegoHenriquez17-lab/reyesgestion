@@ -183,3 +183,48 @@ export const cierresMes = pgTable("cierres_mes", {
   reabiertoEn: timestamp({ withTimezone: true }),
   motivoReapertura: text(),
 });
+
+/** Datos congelados al emitir un comprobante: el PDF se rehace siempre desde aquí, nunca desde el pago actual. */
+export type DatosComprobante = {
+  empresa: string;
+  rutEmpresa: string | null;
+  fechaPago: string;
+  responsable: { nombre: string; rut: string | null; origen: string } | null;
+  alumno: { nombre: string; rut: string | null; curso: string | null; establecimiento: string | null };
+  bus: string | null;
+  servicio: string | null;
+  concepto: string;
+  periodo: string | null;
+  detalle: { descripcion: string; monto: number }[];
+  monto: number;
+  medio: string;
+  banco: string | null;
+  numeroOperacion: string | null;
+  observaciones: string | null;
+  emisor: { nombre: string; cargo: string[] };
+};
+
+/**
+ * COMPROBANTES DE PAGO emitidos: uno por pago confirmado, con número correlativo único.
+ * Son históricos: nunca se editan ni se borran; si el pago se anula después, el PDF lo indica.
+ */
+export const comprobantesPago = pgTable(
+  "comprobantes_pago",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    numero: integer().notNull(),
+    pagoId: integer()
+      .notNull()
+      .references(() => pagos.id),
+    fechaEmision: date({ mode: "string" }).notNull(),
+    monto: integer().notNull(),
+    datos: jsonb().$type<DatosComprobante>().notNull(),
+    emitidoPor: integer().references(() => usuarios.id),
+    creadoEn: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("comprobantes_pago_numero_uq").on(t.numero),
+    uniqueIndex("comprobantes_pago_pago_uq").on(t.pagoId),
+    check("comprobantes_pago_ck", sql`${t.numero} > 0 and ${t.monto} > 0`),
+  ],
+);
