@@ -15,7 +15,7 @@ import { formatearRut } from "@/lib/rut";
 import { datosReserva } from "@/server/modulos/acuerdos-reserva";
 import { notaDelAbonoPendiente, observacionReservaPendiente, periodoDeReserva } from "@/lib/reservas";
 import { accionCambiarEstadoMensualidad } from "../../mensualidades/acciones";
-import { accionAdjuntarAlumno, accionAgregarResponsable, accionContinuidad2027, accionEliminarAlumno, accionQuitarResponsable } from "../acciones";
+import { accionAdjuntarAlumno, accionAgregarResponsable, accionContinuidad2027, accionQuitarResponsable } from "../acciones";
 import { FormularioResponsable } from "./formulario-responsable";
 
 export default async function FichaAlumno({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ creado?: string; reserva?: string; cuotas?: string; pagos?: string; historial?: string; documentos?: string; responsables?: string }> }) {
@@ -37,7 +37,7 @@ export default async function FichaAlumno({ params, searchParams }: { params: Pr
   const periodoReserva = periodoDeReserva(hoyStr);
   const reserva = ficha.pagos.find((pago) => pago.reservaPeriodo === periodoReserva && !pago.anuladoEn);
   const { acuerdo } = await datosReserva(alumno.id, periodoReserva);
-  const reservaPendiente = notaDelAbonoPendiente(reserva?.observaciones ?? null, Number(periodoReserva.slice(0,4))) ?? (!acuerdo?.cumplidoEn && observacionReservaPendiente(Number(periodoReserva.slice(0, 4)), alumno.observaciones, p.observaciones));
+  const reservaPendiente = reserva && reserva.fechaPago>hoyStr ? "La fecha del pago es futura." : notaDelAbonoPendiente(reserva?.observaciones ?? null, Number(periodoReserva.slice(0,4))) ?? (!acuerdo?.cumplidoEn && observacionReservaPendiente(Number(periodoReserva.slice(0, 4)), alumno.observaciones, p.observaciones));
   const marzo = ficha.mensualidades.find((m) => m.periodo === periodoReserva);
   const saldoMarzo = marzo && ["pendiente", "parcial"].includes(marzo.estado) ? Math.max(0, marzo.monto - marzo.montoPagado) : 0;
   const aplicacionesPorMes = new Map<number, typeof ficha.aplicaciones>();
@@ -75,6 +75,7 @@ export default async function FichaAlumno({ params, searchParams }: { params: Pr
               </BotonEnlace>
               <BotonEnlace href={`/devoluciones?alumno=${alumno.id}`} variante="secundario">Devoluciones</BotonEnlace>
             </>}
+            {usuario.rol==="admin" && <BotonEnlace href={`/alumnos/${alumno.id}/eliminar`} variante="peligro">Eliminar alumno</BotonEnlace>}
           </>
         }
       />
@@ -89,6 +90,9 @@ export default async function FichaAlumno({ params, searchParams }: { params: Pr
         <Indicador etiqueta="Tarifa mensual" valor={alumno.tarifaMensual == null ? "Sin definir" : formatearPesos(alumno.tarifaMensual)} detalle={alumno.diaVencimiento ? `Vence el día ${alumno.diaVencimiento}` : "Vencimiento general"} />
       </div>
 
+      {marzo && alumno.tarifaMensual != null && marzo.monto !== alumno.tarifaMensual && ["parcial","pendiente"].includes(marzo.estado) && (
+        <p className="rounded-xl bg-amber-50 p-4 text-amber-900">La cuota de marzo difiere de la tarifa actual. Si corresponde, en Editar marca «Aplicar la tarifa actual» y guarda los cambios.</p>
+      )}
       {reserva && marzo && !reservaPendiente && (
         <div className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -352,12 +356,6 @@ export default async function FichaAlumno({ params, searchParams }: { params: Pr
               </div>
             )}
           </Tarjeta>
-          {usuario.rol === "admin" && (
-            <Tarjeta titulo="Administrar ficha">
-              <AccionConMotivo accion={accionEliminarAlumno.bind(null, alumno.id)} texto="Eliminar ficha" variante="peligro"
-                titulo="La ficha saldrá del listado. Se conservarán los pagos y el historial." textoConfirmar="Eliminar ficha" />
-            </Tarjeta>
-          )}
         </div>
       </div>
     </>

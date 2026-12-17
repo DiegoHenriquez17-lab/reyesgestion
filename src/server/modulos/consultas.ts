@@ -5,6 +5,7 @@ import { inicioDeMes, sumarDias } from "@/lib/fechas";
 import { formatearFecha, formatearPeriodo, formatearPesos, indiceMes, nombreCompleto } from "@/lib/formato";
 import { db } from "@/server/db";
 import { alertas } from "@/server/db/schema";
+import { periodoDeReserva } from "@/lib/reservas";
 import { hoy } from "@/server/fechas";
 import { generarInforme, resumenRecaudacion } from "@/server/informes";
 import { listarMensualidadesPeriodo } from "./mensualidades";
@@ -16,6 +17,18 @@ type Respuesta = { titulo: string; enlace: string; filas: { texto: string; detal
 /** Interpreta preguntas frecuentes y consulta únicamente los servicios de lectura existentes. */
 export async function consultarGestion(pregunta: string): Promise<Respuesta | null> {
   const q = normalizarTexto(pregunta).replace(/[¿?¡!.,]/g, " ").replace(/\s+/g, " ").trim();
+  if (/\breservas?\b/.test(q) && /\bbus(?:es)?\b/.test(q)) {
+    const bus = /\bbus\s*(?:n(?:umero)?\s*)?(\d{1,3})\b/.exec(q)?.[1];
+    const anio = Number(/\b(20\d{2})\b/.exec(q)?.[1] ?? periodoDeReserva(hoy()).slice(0, 4));
+    const informe = await generarInforme("reservas", { anio, bus });
+    return {
+      titulo: informe.titulo,
+      enlace: `/informes/reservas?anio=${anio}${bus ? "&bus=" + bus : ""}`,
+      filas: (informe.indicadores ?? []).map(i => ({
+        texto: i.etiqueta, detalle: i.tipo === "pesos" ? formatearPesos(Number(i.valor)) : String(i.valor),
+      })),
+    };
+  }
   if (!/^(quien(?:es)?|cuanto(?:s)?|cuanta(?:s)?|que|cual(?:es)?)\b/.test(q) && !/^(pagos por verificar|deudas vencidas|morosidad)$/.test(q)) return null;
   const actual = hoy();
   const anio = Number(/\b(20\d{2})\b/.exec(q)?.[1] ?? actual.slice(0, 4));

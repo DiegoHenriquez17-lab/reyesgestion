@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { db, type DbOTx } from "@/server/db";
 import {
   alumnoResponsables,
@@ -14,9 +14,12 @@ import {
   servicios,
   usuarios,
 } from "@/server/db/schema";
-import { auditar, calcularCambios, type Contexto } from "@/server/auditoria";
+import { auditar, bloquearCobranza, periodosCerrados, calcularCambios, type Contexto } from "@/server/auditoria";
 import { ErrorNegocio } from "@/server/errores";
-import { hoy } from "@/server/fechas";
+import { leerConfig } from "@/server/configuracion";
+import { fechaVencimiento } from "@/lib/fechas";
+import { recalcularMensualidad } from "./mensualidades";
+import { hoy, periodoActual } from "@/server/fechas";
 import {
   esquemaAlumno,
   parsearParcial,
@@ -47,16 +50,6 @@ export async function registrarContinuidad2027(ctx: Contexto, id: number, contin
       accion: "continuidad_2027", entidad: "alumno", entidadId: id, resumen: continua ? "Continúa en 2027" : "No continúa en 2027",
       antes: { continua2027: antes.continua2027 }, despues: { continua2027: continua },
     });
-  });
-}
-
-export async function eliminarFichaAlumno(ctx: Contexto, id: number, motivo: string) {
-  if (motivo.trim().length < 3) throw new ErrorNegocio("Indica el motivo.");
-  return db.transaction(async (tx) => {
-    const [antes] = await tx.select().from(alumnos).where(and(eq(alumnos.id, id), isNull(alumnos.eliminadoEn))).for("update");
-    if (!antes) throw new ErrorNegocio("El alumno no existe.");
-    const [despues] = await tx.update(alumnos).set({ eliminadoEn: new Date() }).where(eq(alumnos.id, id)).returning();
-    await auditar(tx, ctx, { accion: "eliminar", entidad: "alumno", entidadId: id, resumen: "Ficha de alumno cerrada", antes, despues, motivo });
   });
 }
 
@@ -135,12 +128,44 @@ export async function crearAlumno(ctx: Contexto, entrada: EntradaNuevoAlumno, tx
   return txExterna ? ejecutar(txExterna) : db.transaction(ejecutar);
 }
 
-export async function actualizarAlumno(ctx: Contexto, id: number, entrada: unknown, motivo?: string | null, tx: DbOTx = db) {
-  const [actual] = await tx.select().from(alumnos).where(and(eq(alumnos.id, id), isNull(alumnos.eliminadoEn)));
+async function ajustarCuotas(tx: DbOTx, ctx: Contexto, alumno: typeof alumnos.$inferSelect, tarifa: boolean, dia: boolean, motivo?: string | null) {
+  const abiertas = await tx.select().from(mensualidades).where(and(
+    eq(mensualidades.alumnoId, alumno.id), gte(mensualidades.periodo, periodoActual()),
+    eq(mensualidades.abonoHistorico, 0), inArray(mensualidades.estado, ["pendiente", "parcial"]),
+  )).for("update");
+  const cerrados = new Set(await periodosCerrados(tx, abiertas.map(m => m.periodo)));
+  const diaCobro = dia ? alumno.diaVencimiento ?? Number(await leerConfig("cobranza.dia_vencimiento", tx)) : null;
+  for (const m of abiertas) {
+    if (cerrados.has(m.periodo)) continue;
+    const monto = tarifa && alumno.tarifaMensual != null ? alumno.tarifaMensual : m.monto;
+    const fecha = diaCobro ? fechaVencimiento(m.periodo, diaCobro) : m.fechaVencimiento;
+    if (monto === m.monto && fecha === m.fechaVencimiento) continue;
+    await tx.update(mensualidades).set({ monto, fechaVencimiento: fecha }).where(eq(mensualidades.id, m.id));
+    const despues = await recalcularMensualidad(tx, m.id);
+    if (!despues || despues.montoPagado > monto) {
+      throw new ErrorNegocio("La tarifa es menor que lo abonado en " + m.periodo.slice(0, 7) + ". Revisa los pagos antes de cambiarla.");
+    }
+    await auditar(tx, ctx, {
+      accion: "actualizar", entidad: "mensualidad", entidadId: m.id,
+      resumen: "Ajuste desde la ficha del alumno · " + m.periodo, antes: m, despues, motivo,
+    });
+  }
+}
+
+export async function actualizarAlumno(ctx: Contexto, id: number, entrada: unknown, motivo?: string | null, tx: DbOTx = db, sincronizar = false): Promise<typeof alumnos.$inferSelect> {
+  if (tx === db) return db.transaction(t => actualizarAlumno(ctx, id, entrada, motivo, t, sincronizar));
+  await bloquearCobranza(tx);
+  const [actual] = await tx.select().from(alumnos).where(and(eq(alumnos.id, id), isNull(alumnos.eliminadoEn))).for("update");
   if (!actual) throw new ErrorNegocio("El alumno no existe.");
   const datos = parsearParcial(esquemaAlumno, entrada);
-  if (calcularCambios(actual, { ...actual, ...datos }).length === 0) return actual;
+  if (calcularCambios(actual, { ...actual, ...datos }).length === 0) {
+    if (sincronizar) await ajustarCuotas(tx, ctx, actual, true, false, motivo);
+    return actual;
+  }
   const [nuevo] = await tx.update(alumnos).set(datos).where(eq(alumnos.id, id)).returning();
+  const tarifa = sincronizar || nuevo.tarifaMensual !== actual.tarifaMensual;
+  const dia = nuevo.diaVencimiento !== actual.diaVencimiento;
+  if (tarifa || dia) await ajustarCuotas(tx, ctx, nuevo, tarifa, dia, motivo);
   const persona = await obtenerPersona(actual.personaId, tx);
   await auditar(tx, ctx, {
     accion: "actualizar",
@@ -158,14 +183,15 @@ export async function actualizarAlumno(ctx: Contexto, id: number, entrada: unkno
 export async function actualizarFichaAlumno(
   ctx: Contexto,
   id: number,
-  entrada: { persona: unknown; alumno: unknown },
+  entrada: { persona: unknown; alumno: unknown; sincronizar?: boolean },
   motivo?: string | null,
 ) {
   return db.transaction(async (tx) => {
+    await bloquearCobranza(tx);
     const [a] = await tx.select().from(alumnos).where(eq(alumnos.id, id));
     if (!a) throw new ErrorNegocio("El alumno no existe.");
     await actualizarPersona(ctx, a.personaId, entrada.persona, motivo, tx);
-    return actualizarAlumno(ctx, id, entrada.alumno, motivo, tx);
+    return actualizarAlumno(ctx, id, entrada.alumno, motivo, tx, entrada.sincronizar);
   });
 }
 

@@ -83,6 +83,15 @@ export function FormularioAlumno({
             <AreaTexto etiqueta="Observaciones" nombre="observaciones" defaultValue={v("observaciones")} className="mt-3" />
           </fieldset>
 
+          {modo === "editar" && (
+            <div className="rounded-xl bg-blue-50 p-4 text-sm text-blue-950">
+              Al cambiar la tarifa o el día de vencimiento se ajustan las cuotas abiertas del mes actual y los siguientes. Se conservan los abonos, los pagos históricos y los meses cerrados.
+              <label className="mt-2 flex items-start gap-2 font-medium">
+                <input type="checkbox" name="sincronizar" className="mt-1" />
+                Aplicar la tarifa actual a esas cuotas aunque el valor no haya cambiado. Reemplaza importes especiales.
+              </label>
+            </div>
+          )}
           {modo === "crear" && (
             <fieldset className="tarjeta p-4">
               <legend className="px-1 text-sm font-bold text-slate-800">Apoderado (opcional)</legend>

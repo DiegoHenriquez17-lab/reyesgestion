@@ -29,7 +29,7 @@ export default async function Reserva({ params }: { params: Promise<{ id: string
   if (!alumno) notFound();
   const saldo = (marzo?.monto ?? alumno.tarifaMensual ?? 0) - (marzo?.montoPagado ?? 0);
   const pendiente = acuerdo && !acuerdo.cumplidoEn ? acuerdo : null;
-  const notaPendiente = notaDelAbonoPendiente(pago?.observaciones ?? null, Number(periodo.slice(0,4))) ??
+  const notaPendiente = pago && pago.fechaPago > fecha ? "La fecha del pago es futura." : notaDelAbonoPendiente(pago?.observaciones ?? null, Number(periodo.slice(0,4))) ??
     (!acuerdo?.cumplidoEn && observacionReservaPendiente(Number(periodo.slice(0,4)), alumno.observaciones, alumno.persona.observaciones));
   const accion = accionRegistrarReserva.bind(null, alumnoId, periodo);
   return <div className="space-y-5">

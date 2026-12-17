@@ -31,6 +31,8 @@ function reglasDocumentos(modulo: "buses" | "conductores", tipos: string[]): Reg
 }
 
 export const REGLAS_POR_DEFECTO: ReglaPorDefecto[] = [
+  { codigo: "buses.sin_cupos", modulo:"buses", nombre:"Bus sin cupos por reservas",
+    descripcion:"Reservas confirmadas de marzo iguales o superiores a los asientos del bus.", umbrales:[], parametros:{} },
   { codigo: "pagos.reserva_pendiente", modulo: "pagos", nombre: "Reserva pendiente en observaciones",
     descripcion: "Señala notas que mencionan una reserva pendiente para marzo cuando falta registrar el abono.",
     umbrales: [], parametros: { nivel: "amarillo" } },

@@ -73,15 +73,17 @@ export async function datosGerencia(mes?: string, filtro?: number) {
   const detalle = egresos.filter(seleccion);
   const cobrado = suma(recibidos.filter(seleccion));
   const gasto = suma(detalle);
+  const confirmadas = lista.filter((r) => r.reservaId && !r.observacionPendiente);
   const filas = [...buses, { id: 0, numero: "Sin asignar", activo: false, capacidad: null }]
     .map((b) => {
       const coincide = (f: { bus: number | null }) => (b.id ? f.bus === b.id : !f.bus || !ids.has(f.bus));
       const ingreso = suma(recibidos.filter(coincide));
       const costo = suma(egresos.filter(coincide));
       const n = alumnos.filter(coincide).length;
-      return { ...b, n, ingreso, costo, saldo: ingreso - costo };
+      const abonos = confirmadas.filter(r => coincide({bus: r.busId}));
+      return { ...b, n, ingreso, costo, saldo: ingreso - costo, reservas: abonos.length, reservado: abonos.reduce((s, r) => s + (r.pago ?? 0), 0) };
     })
-    .filter((b) => (bus ? b.id === bus : b.activo || b.n || b.ingreso || b.costo))
+    .filter((b) => (bus ? b.id === bus : b.activo || b.n || b.reservas || b.ingreso || b.costo))
     .sort((a, b) => b.saldo - a.saldo);
   const tendencia = Array.from({ length: 6 }, (_, i) => {
     const periodo = sumarMeses(desde, i);
@@ -90,7 +92,7 @@ export async function datosGerencia(mes?: string, filtro?: number) {
     return { periodo, ingreso: suma(entradas.filter(coincide)), costo: suma(salidas.filter(coincide)) };
   });
   const reservas = lista.filter((r) => !bus || r.bus === numero);
-  const confirmadas = reservas.filter((r) => r.reservaId && !r.observacionPendiente);
+  const delFiltro = confirmadas.filter(r => !bus || r.busId === bus);
   const revisar = reservas.filter((r) => !r.programada && r.observacionPendiente);
   const acuerdos = reservas.filter((r) => r.programada);
   return {
@@ -111,8 +113,8 @@ export async function datosGerencia(mes?: string, filtro?: number) {
     alumnos: activos.length,
     sinTarifa: activos.filter((a) => !a.tarifa),
     sinResponsable: activos.filter((a) => !a.responsable),
-    confirmadas: confirmadas.length,
-    reservado: confirmadas.reduce((s, r) => s + (r.pago ?? 0), 0),
+    confirmadas: delFiltro.length,
+    reservado: delFiltro.reduce((s, r) => s + (r.pago ?? 0), 0),
     revisar,
     acuerdos,
     comprometido: acuerdos.reduce((s, r) => s + (r.montoAcuerdo ?? 0), 0),

@@ -14,11 +14,12 @@ import type { listarAlumnos } from "@/server/modulos/alumnos";
 
 const sinSeparadores = (texto: string) => texto.replace(/[.\-]/g, "");
 
-export function ListadoAlumnos({ alumnos, buses, servicios, puedeEditar }: {
+export function ListadoAlumnos({ alumnos, buses, servicios, puedeEditar, admin }: {
   alumnos: Awaited<ReturnType<typeof listarAlumnos>>;
   buses: { id: number; numero: string }[];
   servicios: { id: number; nombre: string }[];
   puedeEditar: boolean;
+  admin:boolean;
 }) {
   const params = useSearchParams();
   const q = params.get("q") ?? "";
@@ -145,6 +146,7 @@ export function ListadoAlumnos({ alumnos, buses, servicios, puedeEditar }: {
                     <div className="flex gap-3">
                       <Link href={`/alumnos/${a.id}`} prefetch={false} className="enlace">Ver</Link>
                       {puedeEditar && <Link href={`/alumnos/${a.id}/editar`} className="enlace">Editar</Link>}
+                      {admin && <Link href={`/alumnos/${a.id}/eliminar`} prefetch={false} className="font-medium text-red-700 hover:underline">Eliminar</Link>}
                     </div>
                   </td>
                 </tr>

@@ -1,4 +1,6 @@
 import "server-only";
+import { informeComprobantes, informePagos } from "./rendicion";
+import type {FiltrosRendicion} from "@/lib/rendicion";
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db, type DbOTx } from "@/server/db";
 import {
@@ -20,7 +22,6 @@ import { finDeMes, sumarDias, sumarMeses } from "@/lib/fechas";
 import { formatearFechaHora, formatearPeriodo, nombreCompleto, nombreMes } from "@/lib/formato";
 import { formatearRut } from "@/lib/rut";
 import type { CodigoInforme, FilaInforme, Indicador, Informe, SeccionInforme } from "@/lib/informe";
-import { ESTADO_CONCILIACION_ETIQUETA, ESTADO_VERIFICACION_ETIQUETA, MEDIO_PAGO_ETIQUETA } from "@/lib/constantes";
 import { listarConductores, listarDocumentosControl, listarMantenciones } from "@/server/modulos/flota";
 import { informeOperaciones } from "./operaciones";
 
@@ -54,8 +55,8 @@ function agruparPorBus<T extends { busNumero: string | null }>(filas: T[]) {
 const sumaCampo = (filas: FilaInforme[], campo: string) => filas.reduce((s, f) => s + Number(f[campo] ?? 0), 0);
 
 /** Totales del periodo (se usan en el informe, el panel y el cierre de mes). */
-export async function resumenRecaudacion(periodo: string, tx: DbOTx = db) {
-  const filas = await detalleRecaudacion(periodo, tx);
+export async function resumenRecaudacion(periodo: string, tx: DbOTx = db, bus?: string) {
+  const filas = await detalleRecaudacion(periodo, tx, bus);
   const esperado = filas.reduce((s, f) => s + f.monto, 0);
   const recaudado = filas.reduce((s, f) => s + f.recaudado, 0);
   const porVerificar = filas.reduce((s, f) => s + f.porVerificar, 0);
@@ -73,6 +74,7 @@ export async function resumenRecaudacion(periodo: string, tx: DbOTx = db) {
     .where(
       and(
         ne(devoluciones.estado, "anulada"),
+        bus ? sql`exists (select from alumnos a join buses b on b.id=a.bus_id where a.id=${devoluciones.alumnoId} and b.numero=${bus})` : undefined,
         sql`${devoluciones.fechaSolicitud} between ${periodo} and ${finDeMes(periodo)}`,
       ),
     );
@@ -84,6 +86,7 @@ export async function resumenRecaudacion(periodo: string, tx: DbOTx = db) {
         isNull(pagos.anuladoEn),
         eq(pagos.estadoVerificacion, "verificado"),
         ne(pagos.estadoConciliacion, "conciliado"),
+        bus ? sql`exists (select from alumnos a join buses b on b.id=a.bus_id where a.id=${pagos.alumnoId} and b.numero=${bus})` : undefined,
         sql`${pagos.fechaPago} between ${periodo} and ${finDeMes(periodo)}`,
       ),
     );
@@ -104,7 +107,7 @@ export async function resumenRecaudacion(periodo: string, tx: DbOTx = db) {
   };
 }
 
-async function detalleRecaudacion(periodo: string, tx: DbOTx = db) {
+async function detalleRecaudacion(periodo: string, tx: DbOTx = db, bus?: string) {
   return tx
     .select({
       mensualidadId: mensualidades.id,
@@ -128,7 +131,7 @@ async function detalleRecaudacion(periodo: string, tx: DbOTx = db) {
     .leftJoin(servicios, eq(servicios.id, alumnos.servicioId))
     .leftJoin(pagoAplicaciones, eq(pagoAplicaciones.mensualidadId, mensualidades.id))
     .leftJoin(pagos, and(eq(pagos.id, pagoAplicaciones.pagoId), isNull(pagos.anuladoEn)))
-    .where(and(eq(mensualidades.periodo, periodo), ne(mensualidades.estado, "anulada")))
+    .where(and(eq(mensualidades.periodo, periodo), ne(mensualidades.estado, "anulada"), bus ? eq(buses.numero,bus) : undefined))
     .groupBy(mensualidades.id, alumnos.id, personas.id, buses.id, servicios.id)
     .orderBy(personas.apellidos, personas.nombres);
 }
@@ -142,8 +145,8 @@ function etiquetaEstadoFila(f: { estado: string; monto: number; recaudado: numbe
   return "Pendiente";
 }
 
-export async function informeRecaudacion(periodo: string, tx: DbOTx = db, resumen?: Awaited<ReturnType<typeof resumenRecaudacion>>): Promise<Informe> {
-  const [enc, filas, r] = await Promise.all([encabezado(tx), detalleRecaudacion(periodo, tx), resumen ?? resumenRecaudacion(periodo, tx)]);
+export async function informeRecaudacion(periodo: string, tx: DbOTx = db, resumen?: Awaited<ReturnType<typeof resumenRecaudacion>>, bus?: string): Promise<Informe> {
+  const [enc, filas, r] = await Promise.all([encabezado(tx), detalleRecaudacion(periodo, tx, bus), resumen ?? resumenRecaudacion(periodo, tx, bus)]);
   const secciones: SeccionInforme[] = agruparPorBus(filas).map(([titulo, lista]) => {
     const filasInf: FilaInforme[] = lista.map((f) => ({
       alumno: nombreCompleto(f),
@@ -182,7 +185,7 @@ export async function informeRecaudacion(periodo: string, tx: DbOTx = db, resume
   return {
     codigo: "recaudacion",
     titulo: `Informe de recaudación — ${formatearPeriodo(periodo)}`,
-    subtitulo: `${r.alumnos} mensualidades`,
+    subtitulo: (bus ? "Bus "+bus+" · " : "") + `${r.alumnos} mensualidades`,
     ...enc,
     indicadores,
     columnas: [
@@ -211,7 +214,7 @@ export async function informeRecaudacion(periodo: string, tx: DbOTx = db, resume
   };
 }
 
-export async function informeMorosidad(): Promise<Informe> {
+export async function informeMorosidad(bus?: string): Promise<Informe> {
   const enc = await encabezado();
   const hoyStr = hoy();
   const filas = await db
@@ -232,7 +235,7 @@ export async function informeMorosidad(): Promise<Informe> {
     .innerJoin(personas, eq(personas.id, alumnos.personaId))
     .leftJoin(buses, eq(buses.id, alumnos.busId))
     .where(
-      and(inArray(mensualidades.estado, ["pendiente", "parcial"]), sql`${mensualidades.fechaVencimiento} < ${hoyStr}`, isNull(alumnos.eliminadoEn)),
+      and(bus ? eq(buses.numero,bus) : undefined, inArray(mensualidades.estado, ["pendiente", "parcial"]), sql`${mensualidades.fechaVencimiento} < ${hoyStr}`, isNull(alumnos.eliminadoEn)),
     )
     .groupBy(alumnos.id, personas.id, buses.id)
     .orderBy(sql`sum(${mensualidades.monto} - ${mensualidades.montoPagado}) desc`);
@@ -252,7 +255,7 @@ export async function informeMorosidad(): Promise<Informe> {
   return {
     codigo: "morosidad",
     titulo: "Informe de deudas y morosidad",
-    subtitulo: `Mensualidades vencidas al ${hoyStr.split("-").reverse().join("/")}`,
+    subtitulo: (bus ? "Bus "+bus+" · " : "") + `Mensualidades vencidas al ${hoyStr.split("-").reverse().join("/")}`,
     ...enc,
     indicadores: [
       { etiqueta: "Alumnos con deuda", valor: filas.length, tipo: "numero" },
@@ -269,76 +272,6 @@ export async function informeMorosidad(): Promise<Informe> {
     ],
     secciones,
     totalGeneral: { alumno: "TOTAL GENERAL", meses: filas.reduce((s, f) => s + f.meses, 0), deuda: total },
-  };
-}
-
-async function informeListaPagos(
-  codigo: CodigoInforme,
-  titulo: string,
-  condicion: ReturnType<typeof and>,
-  subtitulo?: string,
-): Promise<Informe> {
-  const enc = await encabezado();
-  const porApoderado = codigo === "pagos_apoderado";
-  const lista = await db.query.pagos.findMany({
-    where: condicion,
-    with: { alumno: { with: { persona: true } }, pagador: true },
-    orderBy: (p, { asc }) => [asc(p.fechaPago), asc(p.id)],
-  });
-  const filas: FilaInforme[] = lista.map((p) => ({
-    id: p.id,
-    fecha: p.fechaPago,
-    origen: p.nombreOrigen ?? (p.pagador ? nombreCompleto(p.pagador) : null),
-    rut: p.rutOrigen ? formatearRut(p.rutOrigen) : null,
-    alumno: p.alumno ? nombreCompleto(p.alumno.persona) : null,
-    medio: MEDIO_PAGO_ETIQUETA[p.medio],
-    operacion: p.numeroOperacion,
-    verificacion: ESTADO_VERIFICACION_ETIQUETA[p.estadoVerificacion],
-    conciliacion: ESTADO_CONCILIACION_ETIQUETA[p.estadoConciliacion],
-    monto: p.monto,
-    sinAsignar: p.monto - p.montoAplicado,
-  }));
-  let secciones: SeccionInforme[] = [{ filas }];
-  if (codigo === "pagos_alumno" || porApoderado) {
-    const titulares = porApoderado ? await db.select({ alumnoId: alumnoResponsables.alumnoId, persona: personas }).from(alumnoResponsables)
-      .innerJoin(personas, eq(personas.id, alumnoResponsables.personaId)).where(eq(alumnoResponsables.esTitular, true)) : [];
-    const titularPorAlumno = new Map(titulares.map((t) => [t.alumnoId, t.persona]));
-    const grupos = new Map<string, { titulo: string; filas: FilaInforme[] }>();
-    lista.forEach((p, i) => {
-      const persona = porApoderado ? p.pagador ?? titularPorAlumno.get(p.alumnoId ?? 0) : p.alumno?.persona;
-      const clave = persona ? `persona-${persona.id}` : porApoderado && p.nombreOrigen ? `origen-${p.nombreOrigen.toLowerCase()}` : "sin_asignar";
-      const titulo = persona ? nombreCompleto(persona) : porApoderado ? p.nombreOrigen ?? "Sin responsable identificado" : "Sin alumno asignado";
-      const grupo = grupos.get(clave) ?? { titulo, filas: [] };
-      grupo.filas.push(filas[i]);
-      grupos.set(clave, grupo);
-    });
-    secciones = [...grupos.values()].sort((a, b) => a.titulo.localeCompare(b.titulo, "es")).map((g) => ({ ...g,
-      subtotal: { origen: "Subtotal", monto: sumaCampo(g.filas, "monto"), sinAsignar: sumaCampo(g.filas, "sinAsignar") } }));
-  }
-  return {
-    codigo,
-    titulo,
-    subtitulo,
-    ...enc,
-    indicadores: [
-      { etiqueta: "Cantidad de pagos", valor: filas.length, tipo: "numero" },
-      { etiqueta: "Monto total", valor: sumaCampo(filas, "monto"), tipo: "pesos", destacado: true },
-      { etiqueta: "Sin asignar", valor: sumaCampo(filas, "sinAsignar"), tipo: "pesos" },
-    ],
-    columnas: [
-      { clave: "id", titulo: "N°", tipo: "numero", ancho: 6 },
-      { clave: "fecha", titulo: "Fecha", tipo: "fecha", ancho: 11 },
-      { clave: "origen", titulo: "Origen / pagador", ancho: 28 },
-      { clave: "alumno", titulo: "Alumno", ancho: 26 },
-      { clave: "medio", titulo: "Medio", ancho: 13 },
-      { clave: "operacion", titulo: "N° operación", ancho: 14 },
-      { clave: "verificacion", titulo: "Verificación", ancho: 14 },
-      { clave: "conciliacion", titulo: "Conciliación", ancho: 14 },
-      { clave: "monto", titulo: "Monto", tipo: "pesos", ancho: 12 },
-      { clave: "sinAsignar", titulo: "Sin asignar", tipo: "pesos", ancho: 12 },
-    ],
-    secciones,
-    totalGeneral: { origen: "TOTAL", monto: sumaCampo(filas, "monto"), sinAsignar: sumaCampo(filas, "sinAsignar") },
   };
 }
 
@@ -511,13 +444,13 @@ async function informeConductores(): Promise<Informe> {
       { clave: "clase", titulo: "Clase de licencia" }, { clave: "estado", titulo: "Estado" }], secciones: [{ filas }] };
 }
 
-export async function generarInforme(codigo: CodigoInforme, p: { periodo?: string; anio?: number; cierre?: boolean }): Promise<Informe> {
+export async function generarInforme(codigo: CodigoInforme, p: FiltrosRendicion & { periodo?: string; anio?: number; cierre?: boolean }): Promise<Informe> {
   const periodo = p.periodo ?? `${hoy().slice(0, 7)}-01`;
   const anio = p.anio ?? Number(hoy().slice(0, 4));
   switch (codigo) {
     case "reservas": {
       const { informeReservas } = await import("./escolares");
-      return informeReservas(p.anio);
+      return informeReservas(p.anio,p);
     }
     case "recaudacion": {
       if (p.cierre) {
@@ -525,26 +458,19 @@ export async function generarInforme(codigo: CodigoInforme, p: { periodo?: strin
         const archivado = c?.resumen.informe as Informe | undefined;
         if (archivado) return { ...archivado, subtitulo: ["Informe guardado al cierre", archivado.subtitulo].filter(Boolean).join(" · ") };
       }
-      return informeRecaudacion(periodo);
+      return informeRecaudacion(periodo, db, undefined, p.bus);
     }
     case "morosidad":
-      return informeMorosidad();
+      return informeMorosidad(p.bus);
+    case "comprobantes":
+      return informeComprobantes(periodo,p);
     case "por_verificar":
-      return informeListaPagos("por_verificar", "Pagos por verificar", and(isNull(pagos.anuladoEn), eq(pagos.estadoVerificacion, "por_verificar")));
     case "por_conciliar":
-      return informeListaPagos(
-        "por_conciliar",
-        "Pagos por conciliar",
-        and(isNull(pagos.anuladoEn), eq(pagos.estadoVerificacion, "verificado"), ne(pagos.estadoConciliacion, "conciliado")),
-      );
+    case "vouchers":
     case "pagos_recibidos":
     case "pagos_alumno":
     case "pagos_apoderado":
-      return informeListaPagos(
-        codigo,
-        `${codigo === "pagos_alumno" ? "Pagos por alumno" : codigo === "pagos_apoderado" ? "Pagos por apoderado o pagador" : "Pagos recibidos"} · ${formatearPeriodo(periodo)}`,
-        and(isNull(pagos.anuladoEn), sql`${pagos.fechaPago} between ${periodo} and ${finDeMes(periodo)}`),
-      );
+      return informePagos(codigo,periodo,p);
     case "ingresos_bus":
       return informeIngresosPorBus(anio);
     case "ingresos_servicio":

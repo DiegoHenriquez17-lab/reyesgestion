@@ -10,11 +10,11 @@ import {
   alumnoVigenteDePersona,
   crearAlumno,
   desvincularResponsable,
-  eliminarFichaAlumno,
   registrarContinuidad2027,
   vincularResponsable,
 } from "@/server/modulos/alumnos";
 import { buscarPersonaPorRut, obtenerOCrearPersona, posiblesDuplicados } from "@/server/modulos/personas";
+import { eliminarFichaAlumno } from "@/server/modulos/bajas";
 import { ErrorNegocio } from "@/server/errores";
 import { esquemaPersona, formDataAObjeto } from "@/lib/validaciones";
 import { nombreCompleto } from "@/lib/formato";
@@ -134,8 +134,8 @@ async function guardarNuevoAlumno(personaId: number | null, fd: FormData): Promi
 
 export async function accionEditarAlumno(id: number, _: unknown, fd: FormData) {
   const { o, persona, alumno } = separar(fd);
-  const r = await ejecutarAccion((ctx) => actualizarFichaAlumno(ctx, id, { persona, alumno }, String(o.motivo ?? "") || null), {
-    revalidar: [`/alumnos/${id}`, "/alumnos", "/buses", "/buscar"],
+  const r = await ejecutarAccion((ctx) => actualizarFichaAlumno(ctx, id, { persona, alumno, sincronizar: fd.has("sincronizar") }, String(o.motivo ?? "") || null), {
+    revalidar: ["/"],
   });
   if (r.ok) redirect(`/alumnos/${id}`);
   return r;
@@ -150,10 +150,13 @@ export async function accionContinuidad2027(id: number, _: unknown, fd: FormData
 }
 
 export async function accionEliminarAlumno(id: number, _: unknown, fd: FormData) {
-  const r = await ejecutarAccion((ctx) => eliminarFichaAlumno(ctx, id, String(fd.get("motivo") ?? "")), {
-    roles: ["admin"], revalidar: ["/alumnos", "/buses", "/buscar", "/"], alertas: false,
+  const r = await ejecutarAccion((ctx) => {
+    if(fd.get("confirmar")!=="SI")throw new ErrorNegocio("Confirma que revisaste la ficha.");
+    return eliminarFichaAlumno(ctx,id,String(fd.get("motivo")??""),String(fd.get("modo")),String(fd.get("revision")));
+  }, {
+    roles: ["admin"], revalidar: ["/"],
   });
-  if (r.ok) redirect("/alumnos?eliminado=1");
+  if (r.ok) redirect(r.datos==="archivar"?"/alumnos?eliminado=archivo":"/alumnos?eliminado=1");
   return r;
 }
 

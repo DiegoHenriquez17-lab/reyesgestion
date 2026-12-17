@@ -21,8 +21,9 @@ export default async function PaginaAlumnos({ searchParams }: { searchParams: Pr
           <BotonEnlace href="/alumnos/nuevo">+ Nuevo alumno</BotonEnlace>
         </>
       )} />
-      {sp.eliminado === "1" && <div className="mb-4"><Aviso tipo="exito">Ficha eliminada del listado.</Aviso></div>}
-      <ListadoAlumnos alumnos={lista} buses={buses.map(({ bus }) => ({ id: bus.id, numero: bus.numero }))}
+      {sp.eliminado === "1" && <div className="mb-4"><Aviso tipo="exito">Ficha eliminada. Puedes volver a ingresar al alumno.</Aviso></div>}
+      {sp.eliminado==="archivo" && <Aviso tipo="exito">Ficha archivada. Se conservan sus movimientos. Para reingresar, busca a la persona y elige Crear ficha de alumno.</Aviso>}
+      <ListadoAlumnos admin={usuario.rol==="admin"} alumnos={lista} buses={buses.map(({ bus }) => ({ id: bus.id, numero: bus.numero }))}
         servicios={servicios.map(({ id, nombre }) => ({ id, nombre }))} puedeEditar={puedeEditar} />
     </>
   );

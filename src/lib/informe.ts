@@ -53,7 +53,9 @@ export const esNumerico = (tipo?: TipoDato) => tipo === "pesos" || tipo === "num
 
 /** Catálogo de informes disponibles (lo usa la pantalla de Informes). */
 export const CATALOGO_INFORMES = [
-  { codigo: "reservas", nombre: "Reservas de marzo", descripcion: "Abonos confirmados y reservas pendientes mencionadas en las observaciones.", parametro: "anio" },
+  { codigo: "reservas", nombre: "Reservas de marzo", descripcion: "Por bus, medio de pago y estado. Separa abonos recibidos, acuerdos y reservas por revisar.", parametro: "anio" },
+  { codigo: "vouchers", nombre: "Pagos con voucher", descripcion: "Pagos con comprobante adjunto por fecha de pago, bus, medio y estado. El archivo se consulta en la ficha del pago.", parametro: "periodo" },
+  { codigo: "comprobantes", nombre: "Comprobantes emitidos", descripcion: "Documentos institucionales por fecha de emisión, bus y medio de pago. Identifica anulaciones y cambios.", parametro: "periodo" },
   { codigo: "recaudacion", nombre: "Recaudación mensual", descripcion: "Esperado, recaudado, pendiente y detalle por alumno con subtotales por bus.", parametro: "periodo" },
   { codigo: "morosidad", nombre: "Deudas y morosidad", descripcion: "Alumnos con mensualidades vencidas, meses adeudados y contacto del apoderado.", parametro: null },
   { codigo: "por_verificar", nombre: "Pagos por verificar", descripcion: "Comprobantes informados que falta confirmar en el banco.", parametro: null },

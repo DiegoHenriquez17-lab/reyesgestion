@@ -10,7 +10,7 @@ import { BotonEnlace, DatoFicha, EncabezadoPagina, Insignia, Pesos, Tarjeta } fr
 import { EstadoPagoInsignia } from "@/components/ui/estados";
 import { formatearFecha, nombreCompleto } from "@/lib/formato";
 import { formatearRut } from "@/lib/rut";
-import { accionEditarPersona, accionFusionar } from "../acciones";
+import { accionEliminarPersonaLibre, accionEditarPersona, accionFusionar } from "../acciones";
 import { FormularioPersona } from "./formulario";
 
 export default async function FichaPersona({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ pagos?: string }> }) {
@@ -29,12 +29,16 @@ export default async function FichaPersona({ params, searchParams }: { params: P
         volver={{ href: "/personas", texto: "Personas" }}
         titulo={nombreCompleto(persona)}
         acciones={puedeEditar && !rel.comoAlumno && (
+          <>
           <BotonEnlace href={`/alumnos/nuevo?personaId=${persona.id}`}>Crear ficha de alumno</BotonEnlace>
+          {usuario.rol==="admin" && !rel.comoResponsable.length && !rel.conductor && !rel.pagosRealizados.length && !rel.clienteViajes.length && !rel.clienteContratos.length && !rel.clienteCotizaciones.length &&
+            <AccionConMotivo accion={accionEliminarPersonaLibre.bind(null,persona.id)} texto="Eliminar persona" variante="peligro" titulo={`Eliminar a ${nombreCompleto(persona)} solo si no tiene vínculos ni historial. Es irreversible.`} textoConfirmar="Confirmar eliminación" />}
+          </>
         )}
         descripcion={
           <span className="flex flex-wrap gap-2">
             {persona.rut && formatearRut(persona.rut)}
-            {rel.comoAlumno && <Insignia color="azul">Alumno</Insignia>}
+            {rel.comoAlumno ? <Insignia color="azul">Alumno</Insignia> : <Insignia>Sin ficha de alumno</Insignia>}
             {rel.comoResponsable.some((r) => r.esApoderado) && <Insignia>Apoderado</Insignia>}
             {rel.comoResponsable.some((r) => r.esPagador) && <Insignia color="verde">Pagador</Insignia>}
             {rel.conductor && <Insignia>Conductor</Insignia>}

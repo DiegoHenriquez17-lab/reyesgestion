@@ -1,4 +1,5 @@
 import { requerirUsuario } from "@/server/auth/sesion";
+import { periodoDeReserva } from "@/lib/reservas";
 import { hoy } from "@/server/fechas";
 import { EncabezadoPagina } from "@/components/ui/basicos";
 import { CATALOGO_INFORMES } from "@/lib/informe";
@@ -26,7 +27,7 @@ export default async function PaginaInformes() {
               {inf.parametro === "anio" && (
                 <label>
                   <span className="etiqueta">Año</span>
-                  <input type="number" name="anio" defaultValue={h.slice(0, 4)} min={2020} max={2100} className="campo w-28" />
+                  <input type="number" name="anio" defaultValue={(inf.codigo==="reservas"?periodoDeReserva(h):h).slice(0,4)} min={2020} max={2100} className="campo w-28" />
                 </label>
               )}
               <button className="rounded-lg bg-marca-700 px-4 py-2 text-sm font-semibold text-white hover:bg-marca-800">Generar informe</button>

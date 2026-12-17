@@ -101,8 +101,8 @@ export default async function PaginaPanel({ searchParams }: { searchParams: Prom
           <Indicador etiqueta={`Reservas · ${formatearPeriodo(d.reservas.periodo)}`} valor={formatearPesos(d.reservas.monto)}
             detalle={`${d.reservas.n} ${d.reservas.n === 1 ? "abono confirmado" : "abonos confirmados"}`} color="azul"
             href="/informes/reservas" />
-          {temporadaReservas && <><Indicador etiqueta="Fecha acordada" valor={d.reservas.acuerdos} detalle="Reservas por cobrar" href="/informes/reservas" />
-            <Indicador etiqueta="Reservas por revisar" valor={d.reservas.revisar} detalle="Revisar antes de contar el abono" color="amarillo" href="/informes/reservas" /></>}
+          {temporadaReservas && <><Indicador etiqueta="Fecha acordada" valor={d.reservas.acuerdos} detalle="Reservas por cobrar" href="/informes/reservas?estado=pendiente" />
+            <Indicador etiqueta="Reservas por revisar" valor={d.reservas.revisar} detalle="Revisar antes de contar el abono" color="amarillo" href="/informes/reservas?estado=pendiente" /></>}
         </div>
       </div>
 

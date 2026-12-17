@@ -10,7 +10,8 @@ import { formatearFecha, formatearFechaHora, formatearPesos, nombreCompleto } fr
 import { finDeMes, semanaDeAsistencia } from "@/lib/fechas";
 import { describirDiaSinClases, diaCorto, diasHabiles, leerDiasSinClases, TIPO_DIA_SIN_CLASES } from "@/lib/calendario";
 import { formatearRut } from "@/lib/rut";
-import { ESTADO_ALUMNO_ETIQUETA } from "@/lib/constantes";
+import { coincide, porMedio, resumenMedios, tituloFiltro, total, type FiltrosRendicion } from "@/lib/rendicion";
+import { ESTADO_ALUMNO_ETIQUETA, MEDIO_PAGO_ETIQUETA } from "@/lib/constantes";
 import { notaDelAbonoPendiente, observacionReservaPendiente, periodoDeReserva } from "@/lib/reservas";
 import type { FilaInforme, Informe } from "@/lib/informe";
 
@@ -94,42 +95,139 @@ ${TIPO_DIA_SIN_CLASES[d.sinClases.tipo]}` : ""}`, ancho: d.sinClases ? 11 : 9 })
 
 export async function listarReservasYObservaciones(temporada: number, tx: DbOTx = db) {
   const periodo = `${temporada}-03-01`;
-  const lista = await tx.select({ id: alumnos.id, nombres: personas.nombres, apellidos: personas.apellidos, bus: buses.numero,
-      fechaAcuerdo: acuerdosReserva.fecha, montoAcuerdo: acuerdosReserva.monto, notaAcuerdo: acuerdosReserva.observaciones, cumplido: acuerdosReserva.cumplidoEn,
-      notaPago: pagos.observaciones, nota: alumnos.observaciones, notaPersona: personas.observaciones, reservaId: pagos.id, pago: pagos.monto, fecha: pagos.fechaPago })
-      .from(alumnos).innerJoin(personas, eq(alumnos.personaId, personas.id)).leftJoin(buses, eq(alumnos.busId, buses.id))
-      .leftJoin(acuerdosReserva, and(eq(acuerdosReserva.alumnoId, alumnos.id), eq(acuerdosReserva.periodo, periodo)))
-      .leftJoin(pagos, and(eq(pagos.alumnoId, alumnos.id), eq(pagos.reservaPeriodo, periodo), isNull(pagos.anuladoEn), eq(pagos.estadoVerificacion, "verificado")))
-      .where(and(isNull(alumnos.eliminadoEn), isNull(personas.eliminadoEn), or(isNotNull(pagos.id), eq(estadoAlumnoEn(periodo), "activo"))))
-      .orderBy(asc(buses.numero), asc(personas.apellidos), asc(personas.nombres), asc(alumnos.id));
+  const lista = await tx
+    .select({
+      id: alumnos.id,
+      nombres: personas.nombres,
+      apellidos: personas.apellidos,
+      bus: buses.numero,
+      fechaAcuerdo: acuerdosReserva.fecha,
+      montoAcuerdo: acuerdosReserva.monto,
+      notaAcuerdo: acuerdosReserva.observaciones,
+      cumplido: acuerdosReserva.cumplidoEn,
+      medio: pagos.medio,
+      capacidad: buses.capacidad,
+      busId: alumnos.busId,
+      notaPago: pagos.observaciones,
+      nota: alumnos.observaciones,
+      notaPersona: personas.observaciones,
+      reservaId: pagos.id,
+      pago: pagos.monto,
+      fecha: pagos.fechaPago,
+    })
+    .from(alumnos)
+    .innerJoin(personas, eq(alumnos.personaId, personas.id))
+    .leftJoin(buses, eq(alumnos.busId, buses.id))
+    .leftJoin(acuerdosReserva, and(eq(acuerdosReserva.alumnoId, alumnos.id), eq(acuerdosReserva.periodo, periodo)))
+    .leftJoin(
+      pagos,
+      and(
+        eq(pagos.alumnoId, alumnos.id),
+        eq(pagos.reservaPeriodo, periodo),
+        isNull(pagos.anuladoEn),
+        eq(pagos.estadoVerificacion, "verificado"),
+      ),
+    )
+    .where(
+      and(
+        isNull(alumnos.eliminadoEn),
+        isNull(personas.eliminadoEn),
+        or(isNotNull(pagos.id), eq(estadoAlumnoEn(periodo), "activo")),
+      ),
+    )
+    .orderBy(asc(buses.numero), asc(personas.apellidos), asc(personas.nombres), asc(alumnos.id));
   const corte = hoy();
-  return lista.map((a) => ({ ...a, programada: Boolean(a.fechaAcuerdo && !a.cumplido && !a.reservaId),
-    observacionPendiente: a.fecha && a.fecha > corte ? "Fecha de pago futura. Confirma si es un acuerdo pendiente." : notaDelAbonoPendiente(a.notaPago, temporada) ?? (a.cumplido ? null : observacionReservaPendiente(temporada, a.nota, a.notaPersona)) }));
+  return lista.map((a) => ({
+    ...a,
+    programada: Boolean(a.fechaAcuerdo && !a.cumplido && !a.reservaId),
+    observacionPendiente:
+      a.fecha && a.fecha > corte
+        ? "Fecha de pago futura. Confirma si es un acuerdo pendiente."
+        : (notaDelAbonoPendiente(a.notaPago, temporada) ??
+          (a.cumplido ? null : observacionReservaPendiente(temporada, a.nota, a.notaPersona))),
+  }));
 }
 
-export async function informeReservas(anio?: number): Promise<Informe> {
-  const temporada = anio && Number.isInteger(anio) && anio >= 2000 && anio <= 2100 ? anio : Number(periodoDeReserva(hoy()).slice(0, 4));
-  const [lista, enc] = await Promise.all([
-    listarReservasYObservaciones(temporada),
-    datosEncabezadoInforme(),
-  ]);
-  const cobradas: FilaInforme[] = [];
-  const revisar: FilaInforme[] = [];
-  const pendientes: FilaInforme[] = [];
+type ListaReservas = Awaited<ReturnType<typeof listarReservasYObservaciones>>;
+export function cuposReservados(lista: ListaReservas) {
+  const porBus = new Map<number, { numero: string; capacidad: number | null; confirmadas: number; monto: number }>();
   for (const a of lista) {
-    const base = { alumno: nombreCompleto(a), bus: a.bus, fecha: a.fecha, monto: a.pago };
-    if (a.programada) pendientes.push({ ...base, fecha: a.fechaAcuerdo, monto: a.montoAcuerdo, estado: "Acordada", nota: a.notaAcuerdo });
-    else if (a.observacionPendiente) revisar.push({ ...base, estado: a.reservaId ? "Abono en revisión" : "Pendiente en nota", nota: a.observacionPendiente });
-    else if (a.reservaId) cobradas.push({ ...base, estado: "Pagada", nota: null });
-
+    if (!a.busId || !a.bus || !a.reservaId || a.observacionPendiente) continue;
+    const fila = porBus.get(a.busId) ?? { numero: a.bus, capacidad: a.capacidad, confirmadas: 0, monto: 0 };
+    fila.confirmadas++;
+    fila.monto += a.pago ?? 0;
+    porBus.set(a.busId, fila);
   }
-  return { ...enc, codigo: "reservas", titulo: `Reservas de marzo ${temporada}`,
-    indicadores: [{ etiqueta: "Pagadas", valor: cobradas.length }, { etiqueta: "Por revisar", valor: revisar.length },
-      { etiqueta: "Recaudado", valor: cobradas.reduce((s, f) => s + Number(f.monto), 0), tipo: "pesos", destacado: true },
-      { etiqueta: "Con fecha acordada", valor: pendientes.length }],
-    columnas: [{ clave: "alumno", titulo: "Alumno", ancho: 35 }, { clave: "bus", titulo: "Bus" }, { clave: "estado", titulo: "Estado" },
-      { clave: "fecha", titulo: "Fecha", tipo: "fecha" }, { clave: "monto", titulo: "Monto", tipo: "pesos" },
-      { clave: "nota", titulo: "Observación para revisar", ancho: 50 }],
-    secciones: [{ titulo: "Reservas pagadas", filas: cobradas }, { titulo: "Con fecha de pago acordada", filas: pendientes }, { titulo: "Revisar observaciones antes de confirmar", filas: revisar }],
+  return porBus;
+}
+export async function informeReservas(anio?: number, f: FiltrosRendicion = {}): Promise<Informe> {
+  const temporada =
+    anio && Number.isInteger(anio) && anio >= 2000 && anio <= 2100 ? anio : Number(periodoDeReserva(hoy()).slice(0, 4));
+  const [lista, enc] = await Promise.all([listarReservasYObservaciones(temporada), datosEncabezadoInforme()]);
+  const sinRegistro: FilaInforme[] = [],
+    cobradas: FilaInforme[] = [],
+    revisar: FilaInforme[] = [],
+    pendientes: FilaInforme[] = [];
+  for (const a of lista) {
+    const medio = a.medio ? MEDIO_PAGO_ETIQUETA[a.medio] : null;
+    const estado = a.programada || a.observacionPendiente ? "pendiente" : a.reservaId ? "confirmado" : "sin_registro";
+    if (!coincide(f, a.bus, medio, estado)) continue;
+    const base = { alumno: nombreCompleto(a), bus: a.bus, fecha: a.fecha, monto: a.pago, medio };
+    if (estado === "sin_registro") sinRegistro.push({ ...base, estado: "Sin registro", nota: null });
+    else if (a.programada)
+      pendientes.push({
+        ...base,
+        fecha: a.fechaAcuerdo,
+        monto: a.montoAcuerdo,
+        estado: "Acordada",
+        nota: a.notaAcuerdo,
+      });
+    else if (a.observacionPendiente)
+      revisar.push({
+        ...base,
+        estado: a.reservaId ? "Por revisar" : "Pendiente en nota",
+        nota: a.observacionPendiente,
+      });
+    else if (a.reservaId) cobradas.push({ ...base, estado: "Pagada", nota: null });
+  }
+  const secciones = porMedio(cobradas, "alumno");
+  if (f.estado === "sin_registro" && sinRegistro.length)
+    secciones.push({ titulo: "Alumnos activos sin registro de reserva · No implica deuda", filas: sinRegistro });
+  if (pendientes.length)
+    secciones.push({
+      titulo: "Acuerdos por cobrar · Sin ingreso registrado",
+      filas: pendientes,
+      subtotal: { alumno: "Total acordado", monto: total(pendientes) },
+    });
+  if (revisar.length) secciones.push({ titulo: "Por revisar · Importes excluidos de lo recaudado", filas: revisar });
+  return {
+    ...enc,
+    codigo: "reservas",
+    titulo: `Reservas de marzo ${temporada}${f.bus ? " · Bus " + f.bus : ""}`,
+    subtitulo:
+      tituloFiltro(f) +
+      " · Por bus actual del alumno. Para ver acuerdos o alumnos sin registro, elige Todos los medios y el estado correspondiente.",
+    indicadores: [
+      { etiqueta: "Reservas pagadas", valor: cobradas.length },
+      { etiqueta: "Recaudado", valor: total(cobradas), tipo: "pesos", destacado: true },
+      ...resumenMedios(cobradas),
+      { etiqueta: "Acuerdos pendientes", valor: pendientes.length },
+      { etiqueta: "Por cobrar acordado", valor: total(pendientes), tipo: "pesos" },
+      { etiqueta: "Por revisar", valor: revisar.length },
+      ...(!f.medio && (!f.estado || f.estado === "sin_registro")
+        ? [{ etiqueta: "Sin registro", valor: sinRegistro.length }]
+        : []),
+    ],
+    columnas: [
+      { clave: "alumno", titulo: "Alumno", ancho: 35 },
+      { clave: "bus", titulo: "Bus" },
+      { clave: "estado", titulo: "Estado", ancho: 19 },
+      { clave: "medio", titulo: "Medio", ancho: 18 },
+      { clave: "fecha", titulo: "Pago / acuerdo", tipo: "fecha", ancho: 17 },
+      { clave: "monto", titulo: "Monto", tipo: "pesos", ancho: 15 },
+      { clave: "nota", titulo: "Observación", ancho: 45 },
+    ],
+    secciones,
+    totalGeneral: { alumno: "TOTAL COBRADO", monto: total(cobradas) },
   };
 }

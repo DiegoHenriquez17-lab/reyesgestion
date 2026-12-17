@@ -19,7 +19,7 @@ import { nivelDeParametro, nivelPorUmbral, textoPlazo } from "./umbrales";
 import { listarDocumentosControl, listarPlanes } from "@/server/modulos/flota";
 import { listarContratos, listarCotizaciones, listarViajes } from "@/server/modulos/operaciones";
 import { estadoAlumnoEn } from "@/server/modulos/alumnos";
-import { listarReservasYObservaciones } from "@/server/informes/escolares";
+import { cuposReservados, listarReservasYObservaciones } from "@/server/informes/escolares";
 import { periodoDeReserva } from "@/lib/reservas";
 
 export type AlertaCandidata = {
@@ -69,6 +69,18 @@ async function mensualidadesAbiertas(tx: DbOTx) {
 }
 
 const GENERADORES: Record<string, Generador> = {
+  "buses.sin_cupos": async(tx,regla,hoy)=>{
+    const anio=Number(periodoDeReserva(hoy).slice(0,4));
+    const resumen=cuposReservados(await listarReservasYObservaciones(anio,tx));
+    return Array.from(resumen).flatMap(([id,b])=>{
+      if(!b.capacidad||b.confirmadas<b.capacidad) return [];
+      return [{...base(regla,"bus",id),clave:`${regla.codigo}:bus:${id}:${anio}`,
+        nivel:b.confirmadas>b.capacidad?"rojo" as const:"naranja" as const,
+        titulo:`Bus ${b.numero} · Sin cupos para marzo ${anio}`,
+        detalle:`${b.confirmadas} reservas confirmadas para ${b.capacidad} asientos. Revisa los turnos antes de aceptar otra reserva.`,
+        enlace:`/informes/reservas?bus=${encodeURIComponent(b.numero)}&anio=${anio}`}];
+    });
+  },
   "pagos.reserva_pendiente": async (tx, regla, hoy) => {
     const periodo = periodoDeReserva(hoy);
     const filas = await listarReservasYObservaciones(Number(periodo.slice(0, 4)), tx);

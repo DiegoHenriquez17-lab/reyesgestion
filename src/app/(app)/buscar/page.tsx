@@ -23,7 +23,7 @@ export default async function PaginaBuscar({ searchParams }: { searchParams: Pro
         <button className="rounded-lg bg-marca-700 px-5 font-semibold text-white">Buscar</button>
       </form>
       {!q && <div className="mb-5 flex flex-wrap gap-x-4 gap-y-2 text-sm">
-        {["¿Cuánto recaudamos este año?", "¿Quiénes deben dos meses?", "¿Qué servicios tenemos esta semana?"].map((p) => <Link key={p} href={`/buscar?q=${encodeURIComponent(p)}`} className="enlace">{p}</Link>)}
+        {["¿Cuántas reservas tiene el bus 17?", "¿Cuánto recaudamos este año?", "¿Quiénes deben dos meses?", "¿Qué servicios tenemos esta semana?"].map((p) => <Link key={p} href={`/buscar?q=${encodeURIComponent(p)}`} className="enlace">{p}</Link>)}
       </div>}
       {consulta && <Tarjeta titulo={consulta.titulo} acciones={<Link href={consulta.enlace} className="enlace text-sm">Ver detalle</Link>}>
         {!consulta.filas.length && <p className="text-sm text-slate-600">Sin resultados para esta consulta.</p>}
@@ -65,7 +65,7 @@ export default async function PaginaBuscar({ searchParams }: { searchParams: Pro
                   )}
                 </div>
                 <div className="flex flex-wrap gap-1">
-                  {p.roles.length ? p.roles.map((rol) => <Insignia key={rol} color={rol === "Alumno" ? "azul" : rol === "Pagador" ? "verde" : "gris"}>{rol}</Insignia>) : <Insignia>Sin rol</Insignia>}
+                  {p.roles.length ? p.roles.map((rol) => <Insignia key={rol} color={rol === "Alumno" ? "azul" : rol === "Pagador" ? "verde" : "gris"}>{rol}</Insignia>) : <Link className="enlace" href={`/personas/${p.id}`}>Persona sin ficha · Revisar</Link>}
                 </div>
               </li>
             ))}

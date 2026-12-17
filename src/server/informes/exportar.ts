@@ -85,7 +85,8 @@ export async function informeAExcel(inf: Informe, cuadricula = false): Promise<B
   }
 
   inf.columnas.forEach((c, i) => {
-    hoja.getColumn(i + 1).width = c.ancho ?? 16;
+    const minimo = inf.indicadores?.length ? (i === 0 ? 29 : i === 1 ? 18 : 0) : 0;
+    hoja.getColumn(i + 1).width = Math.max(minimo, c.ancho ?? 16);
   });
   return Buffer.from(await libro.xlsx.writeBuffer());
 }

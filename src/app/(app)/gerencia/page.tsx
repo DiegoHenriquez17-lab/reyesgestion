@@ -173,8 +173,8 @@ export default async function Gerencia({ searchParams }: { searchParams: Promise
               ))}
             </div>
           </details>
-          <Link href="/informes/reservas" className="enlace mt-4 inline-block text-sm">
-            Ver informe de toda la flota →
+          <Link href={`/informes/reservas?anio=${d.temporada}&bus=${encodeURIComponent(d.numero??"")}`} className="enlace mt-4 inline-block text-sm">
+            {d.numero?`Imprimir reservas del bus ${d.numero} →`:"Ver reservas de toda la flota →"}
           </Link>
         </section>
       </div>
@@ -193,7 +193,7 @@ export default async function Gerencia({ searchParams }: { searchParams: Promise
           <table className="tabla whitespace-nowrap tabular-nums">
             <thead>
               <tr>
-                {["Bus", "Alumnos hoy", "Asientos", "Cobros", "Salidas", "Saldo"].map((h) => (
+                {["Bus", "Alumnos hoy", "Asientos", `Reservas ${d.temporada}`, "Monto reservado", "Cobros", "Salidas", "Saldo"].map((h) => (
                   <th key={h}>{h}</th>
                 ))}
               </tr>
@@ -225,6 +225,11 @@ export default async function Gerencia({ searchParams }: { searchParams: Promise
                       <span className="rounded bg-amber-100 px-2 py-1 text-xs text-amber-900">Revisar turnos</span>
                     ) : null}
                   </td>
+                  <td>
+                    {b.id ? <Link className="enlace" href={`/informes/reservas?anio=${d.temporada}&bus=${encodeURIComponent(b.numero)}`}>{b.reservas}</Link> : b.reservas}
+                    {b.capacidad && b.reservas >= b.capacidad ? <b className="ml-2 text-red-700">Sin cupos</b> : null}
+                  </td>
+                  <td>{pesos(b.reservado)}</td>
                   <td>{pesos(b.ingreso)}</td>
                   <td>{pesos(b.costo)}</td>
                   <td className={b.saldo < 0 ? "font-bold text-red-700" : "font-bold text-emerald-700"}>
@@ -236,7 +241,7 @@ export default async function Gerencia({ searchParams }: { searchParams: Promise
           </table>
         </div>
         <p className="p-4 text-xs text-slate-500">
-          Los pagos antiguos se agrupan según el bus actual del alumno. Los nuevos conservan el bus del registro. Revisa
+          Las reservas corresponden a toda la temporada y pueden estar incluidas en los cobros del mes. Los pagos antiguos se agrupan según el bus actual del alumno. Los nuevos conservan el bus del registro. Revisa
           los turnos antes de comparar alumnos con asientos.
         </p>
       </section>
