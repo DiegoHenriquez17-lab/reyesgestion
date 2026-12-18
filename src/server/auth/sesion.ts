@@ -65,6 +65,7 @@ export const obtenerUsuarioActual = cache(async (): Promise<UsuarioSesion | null
 export async function requerirUsuario(roles?: Rol[]): Promise<UsuarioSesion> {
   const u = await obtenerUsuarioActual();
   if (!u) redirect("/login");
+  if (u.rol === "gerencia" && !roles?.includes("gerencia")) redirect("/direccion");
   if (roles && !roles.includes(u.rol)) redirect("/?error=permiso");
   return u;
 }

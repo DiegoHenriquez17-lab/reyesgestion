@@ -45,6 +45,7 @@ export default async function Gerencia({ searchParams }: { searchParams: Promise
             {periodo(d.inicio)} · {d.numero ? "Bus " + d.numero : "Toda la flota"} · Caja al {fecha(d.hasta)}
           </p>
         </div>
+        <Link href="/direccion" prefetch={false} className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white print:hidden">Ver panel ejecutivo →</Link>
         <form className="flex flex-wrap items-center gap-2 print:hidden">
           <input
             aria-label="Mes"

@@ -3,12 +3,13 @@
  * Las etiquetas visibles se definen aquí para no repetir textos en la UI.
  */
 
-export const ROLES = ["admin", "operador", "consulta"] as const;
+export const ROLES = ["admin", "operador", "consulta", "gerencia"] as const;
 export type Rol = (typeof ROLES)[number];
 export const ROL_ETIQUETA: Record<Rol, string> = {
   admin: "Administrador",
   operador: "Operador",
   consulta: "Solo consulta",
+  gerencia: "Gerencia · Panel ejecutivo",
 };
 
 export const ESTADOS_ALUMNO = ["activo", "suspendido", "retirado"] as const;

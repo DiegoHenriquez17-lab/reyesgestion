@@ -16,12 +16,13 @@ export async function entradasCaja(
     bus: number | null;
     fecha: string;
     monto: number;
+    medio: import("@/lib/constantes").MedioPago;
     periodo: string | null;
     nota: string | null;
     alumno: string | null;
     persona: string | null;
     cumplido: boolean;
-  }>(sql`select p.id, coalesce(p.bus_registro_id,a.bus_id) bus, p.fecha_pago fecha, p.monto,
+  }>(sql`select p.id, coalesce(p.bus_registro_id,a.bus_id) bus, p.fecha_pago fecha, p.monto, p.medio,
     p.reserva_periodo periodo, p.observaciones nota, a.observaciones alumno, pe.observaciones persona,
     ar.cumplido_en is not null cumplido
     from pagos p left join alumnos a on a.id=p.alumno_id left join personas pe on pe.id=a.persona_id
@@ -46,6 +47,6 @@ export async function entradasCaja(
           (!f.cumplido && observacionReservaPendiente(anio, f.alumno, f.persona))))
     )
       return [];
-    return [{ id: f.id, bus: f.bus, fecha: f.fecha, monto: f.monto, reserva: !!f.periodo }];
+    return [{ id: f.id, bus: f.bus, fecha: f.fecha, monto: f.monto, medio: f.medio, reserva: !!f.periodo }];
   });
 }

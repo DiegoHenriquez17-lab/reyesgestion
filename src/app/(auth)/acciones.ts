@@ -50,7 +50,7 @@ export async function accionLogin(_: unknown, fd: FormData): Promise<ResultadoAc
     entidadId: u.id,
     resumen: `Inicio de sesión de ${u.nombre}`,
   });
-  redirect("/");
+  redirect(u.rol === "gerencia" ? "/direccion" : "/");
 }
 
 export async function accionCerrarSesion() {

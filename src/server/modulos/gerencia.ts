@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/server/db";
 import { hoy, periodoActual } from "@/server/fechas";
 import { esFechaIso, finDeMes, sumarMeses } from "@/lib/fechas";
+import { MEDIOS_PAGO, MEDIO_PAGO_ETIQUETA } from "@/lib/constantes";
 import { periodoDeReserva } from "@/lib/reservas";
 import { listarReservasYObservaciones } from "@/server/informes/escolares";
 import { estadoAlumnoEn } from "./alumnos";
@@ -71,7 +72,12 @@ export async function datosGerencia(mes?: string, filtro?: number) {
   const recibidos = entradas.filter(enMes);
   const egresos = salidas.filter(enMes);
   const detalle = egresos.filter(seleccion);
-  const cobrado = suma(recibidos.filter(seleccion));
+  const caja = recibidos.filter(seleccion);
+  const cobrado = suma(caja);
+  const medios = MEDIOS_PAGO.map(m => {
+    const grupo = caja.filter(e => e.medio === m);
+    return { medio: m, nombre: MEDIO_PAGO_ETIQUETA[m], n: grupo.length, monto: suma(grupo) };
+  }).filter(m => m.n);
   const gasto = suma(detalle);
   const confirmadas = lista.filter((r) => r.reservaId && !r.observacionPendiente);
   const filas = [...buses, { id: 0, numero: "Sin asignar", activo: false, capacidad: null }]
@@ -107,6 +113,7 @@ export async function datosGerencia(mes?: string, filtro?: number) {
     tendencia,
     detalle,
     cobrado,
+    medios,
     gasto,
     saldo: cobrado - gasto,
     control,
