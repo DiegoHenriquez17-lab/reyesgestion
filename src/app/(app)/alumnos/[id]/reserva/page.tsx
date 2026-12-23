@@ -57,7 +57,7 @@ export default async function Reserva({ params }: { params: Promise<{ id: string
         </Formulario>}
       </Tarjeta>
       <Tarjeta titulo="Pagará en otra fecha">
-        <p className="mb-4 text-sm text-slate-600">Guarda el acuerdo para que aparezca en el informe de reservas y recibas un aviso al llegar la fecha.</p>
+        <p className="mb-4 text-sm text-slate-600">El alumno activo ya ocupa su cupo en el bus asignado. Guarda la fecha y el monto para recibir un aviso. El acuerdo se muestra como pendiente hasta que registres el pago.</p>
         <Formulario accion={accion}>
           <input type="hidden" name="revision" value={revision} /><input type="hidden" name="tipo" value="acuerdo" />
           <Campo etiqueta="Fecha acordada" nombre="fechaAcordada" type="date" defaultValue={pendiente?.fecha} required />

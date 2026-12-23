@@ -73,11 +73,11 @@ const GENERADORES: Record<string, Generador> = {
     const anio=Number(periodoDeReserva(hoy).slice(0,4));
     const resumen=cuposReservados(await listarReservasYObservaciones(anio,tx));
     return Array.from(resumen).flatMap(([id,b])=>{
-      if(!b.capacidad||b.confirmadas<b.capacidad) return [];
+      if(!b.capacidad||b.ocupados<b.capacidad) return [];
       return [{...base(regla,"bus",id),clave:`${regla.codigo}:bus:${id}:${anio}`,
-        nivel:b.confirmadas>b.capacidad?"rojo" as const:"naranja" as const,
+        nivel:b.ocupados>b.capacidad?"rojo" as const:"naranja" as const,
         titulo:`Bus ${b.numero} · Sin cupos para marzo ${anio}`,
-        detalle:`${b.confirmadas} reservas confirmadas para ${b.capacidad} asientos. Revisa los turnos antes de aceptar otra reserva.`,
+        detalle:`${b.ocupados} alumnos para ${b.capacidad} asientos. ${b.acuerdos} con pago acordado, ${b.revisar} por revisar y ${b.sinRegistro} sin registro de reserva. Revisa los turnos antes de asignar otro alumno.`,
         enlace:`/informes/reservas?bus=${encodeURIComponent(b.numero)}&anio=${anio}`}];
     });
   },

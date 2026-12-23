@@ -18,6 +18,9 @@ import { accionArchivarDocumento } from "../../flota/acciones";
 import { accionAgregarDocumentoBus, accionGuardarBus } from "../acciones";
 import { DescargaAsistencia } from "../descarga-asistencia";
 import { FormularioBus } from "../formulario";
+import { CuposBus } from "../cupos";
+import { periodoDeReserva } from "@/lib/reservas";
+import { cuposReservados, listarReservasYObservaciones } from "@/server/informes/escolares";
 
 export const metadata = { title: "Ficha del bus" };
 
@@ -26,13 +29,15 @@ export default async function FichaBus({ params, searchParams }: { params: Promi
   const { id } = await params;
   if (!/^\d{1,10}$/.test(id) || Number(id) > 2147483647) notFound();
   const busId = Number(id);
-  const [[ficha], lista, calendario] = await Promise.all([
+  const anio = Number(periodoDeReserva(hoy()).slice(0, 4));
+  const [[ficha], lista, calendario, reservas] = await Promise.all([
     busesConAlumnosActivos().where(and(eq(buses.id, busId), isNull(buses.eliminadoEn))),
     db.select({ documento: documentosControl, archivo: documentos.nombreOriginal }).from(documentosControl)
       .leftJoin(documentos, and(eq(documentos.id, documentosControl.documentoId), isNull(documentos.eliminadoEn)))
       .where(eq(documentosControl.busId, busId))
       .orderBy(asc(documentosControl.eliminadoEn), asc(documentosControl.fechaVencimiento), asc(documentosControl.id)),
     leerConfig("calendario.dias_sin_clases"),
+    listarReservasYObservaciones(anio, db, busId),
   ]);
   if (!ficha) notFound();
   const { bus, totalAlumnos } = ficha;
@@ -52,6 +57,7 @@ export default async function FichaBus({ params, searchParams }: { params: Promi
           <DatoFicha etiqueta="Capacidad">{bus.capacidad && `${bus.capacidad} asientos`}</DatoFicha>
           <DatoFicha etiqueta="Estado"><Insignia color={bus.activo ? "verde" : "gris"}>{bus.activo ? "Activo" : "Inactivo"}</Insignia></DatoFicha>
         </dl>
+        <CuposBus anio={anio} bus={bus} datos={cuposReservados(reservas).get(busId)} />
         <details className="mt-4 border-t border-slate-100 pt-3">
           <summary className="cursor-pointer font-semibold text-marca-700">Editar datos del bus</summary>
           <div className="mt-3"><FormularioBus accion={accionGuardarBus.bind(null, busId)} bus={bus} /></div>

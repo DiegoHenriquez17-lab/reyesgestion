@@ -3,7 +3,7 @@ import { cortarPagina } from "@/lib/paginacion";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requerirUsuario } from "@/server/auth/sesion";
-import { obtenerFichaAlumno } from "@/server/modulos/alumnos";
+import { INICIO_CONTINUIDAD_2027, obtenerFichaAlumno } from "@/server/modulos/alumnos";
 import { hoy } from "@/server/fechas";
 import { AccionConMotivo, BotonAccion } from "@/components/ui/acciones";
 import { BotonEnviar, Campo, Formulario } from "@/components/ui/formularios";
@@ -79,7 +79,14 @@ export default async function FichaAlumno({ params, searchParams }: { params: Pr
           </>
         }
       />
-      {acuerdo && !acuerdo.cumplidoEn && !reserva && <Aviso tipo="advertencia">Reserva pendiente · {formatearPesos(acuerdo.monto)} acordados para el {formatearFecha(acuerdo.fecha)}.</Aviso>}
+      {acuerdo && !acuerdo.cumplidoEn && !reserva && <Aviso tipo="advertencia">
+        {alumno.bus && !alumno.bus.eliminadoEn && estadoVigente === "activo" &&
+          !(periodoReserva >= INICIO_CONTINUIDAD_2027 && alumno.continua2027 === false) &&
+          (!alumno.fechaRetiro || alumno.fechaRetiro >= periodoReserva) &&
+          <>Cupo asignado en bus {alumno.bus.numero} · </>}
+        Reserva pendiente · {formatearPesos(acuerdo.monto)} acordados para el {formatearFecha(acuerdo.fecha)}.
+        {acuerdo.fecha < hoyStr && " La fecha ya pasó. Revisa el acuerdo o registra el pago si lo recibiste."}
+      </Aviso>}
       {reservaPendiente && <div className="mb-4"><Aviso tipo="advertencia">
         Revisar reserva de {formatearPeriodo(periodoReserva)}. Observación: {reservaPendiente}
       </Aviso></div>}

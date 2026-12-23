@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { disponibilidad } from "@/lib/cupos";
 import { sumarDias } from "@/lib/fechas";
 import { randomUUID } from "node:crypto";
 import { ArrowDownLeft, ArrowUpRight, BusFront, CalendarDays, ChevronRight, Plus, Wallet } from "lucide-react";
@@ -194,7 +195,7 @@ export default async function Gerencia({ searchParams }: { searchParams: Promise
           <table className="tabla whitespace-nowrap tabular-nums">
             <thead>
               <tr>
-                {["Bus", "Alumnos hoy", "Asientos", `Reservas ${d.temporada}`, "Monto reservado", "Cobros", "Salidas", "Saldo"].map((h) => (
+                {["Bus", "Alumnos hoy", `Cupos marzo ${d.temporada}`, "Reservas pagadas", "Monto reservado", "Cobros", "Salidas", "Saldo"].map((h) => (
                   <th key={h}>{h}</th>
                 ))}
               </tr>
@@ -221,14 +222,11 @@ export default async function Gerencia({ searchParams }: { searchParams: Promise
                     )}
                   </td>
                   <td>
-                    {b.capacidad ?? "—"}{" "}
-                    {b.capacidad && b.n > b.capacidad ? (
-                      <span className="rounded bg-amber-100 px-2 py-1 text-xs text-amber-900">Revisar turnos</span>
-                    ) : null}
+                    {b.id ? disponibilidad(b.ocupados, b.capacidad) : "—"}
+                    {b.id ? <small className="block text-slate-600">{b.acuerdos} con fecha de pago · {b.revisar} por revisar · {b.sinRegistro} sin registro</small> : null}
                   </td>
                   <td>
                     {b.id ? <Link className="enlace" href={`/informes/reservas?anio=${d.temporada}&bus=${encodeURIComponent(b.numero)}`}>{b.reservas}</Link> : b.reservas}
-                    {b.capacidad && b.reservas >= b.capacidad ? <b className="ml-2 text-red-700">Sin cupos</b> : null}
                   </td>
                   <td>{pesos(b.reservado)}</td>
                   <td>{pesos(b.ingreso)}</td>

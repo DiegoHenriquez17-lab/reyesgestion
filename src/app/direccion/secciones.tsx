@@ -1,4 +1,5 @@
 import { Download, BusFront, FileText } from "lucide-react";
+import { disponibilidad } from "@/lib/cupos";
 import Link from "next/link";
 import {
   choferes,
@@ -113,15 +114,15 @@ export async function Flota({ d, mes }: { d: Gerencia; mes: string }) {
                     Alumnos<b>{fila?.n ?? 0}</b>
                   </div>
                   <div>
-                    Reservas / plazas
-                    <b>
-                      {fila?.reservas ?? 0} / {b.capacidad ?? "—"}
-                    </b>
+                    Reservas pagadas
+                    <b>{fila?.reservas ?? 0}</b>
                   </div>
                   <div>
                     Saldo del mes<b>{pesos(fila?.saldo ?? 0)}</b>
                   </div>
                 </div>
+                <p><strong>Marzo {d.temporada} · {disponibilidad(fila?.ocupados ?? 0, b.capacidad)}</strong></p>
+                <p>{fila?.acuerdos ?? 0} con fecha de pago · {fila?.revisar ?? 0} por revisar · {fila?.sinRegistro ?? 0} sin registro</p>
                 <div className="rgd-links">
                   <Link prefetch={false} href={`/direccion?vista=resumen&bus=${b.id}&mes=${mes}`}>
                     Ver cifras

@@ -8,6 +8,7 @@ import { periodoDeReserva } from "@/lib/reservas";
 import { listarReservasYObservaciones } from "@/server/informes/escolares";
 import { estadoAlumnoEn } from "./alumnos";
 import { entradasCaja } from "./caja";
+import { resumenCupos } from "@/lib/cupos";
 
 type Bus = { id: number; numero: string; capacidad: number | null; activo: boolean };
 type Salida = {
@@ -87,7 +88,8 @@ export async function datosGerencia(mes?: string, filtro?: number) {
       const costo = suma(egresos.filter(coincide));
       const n = alumnos.filter(coincide).length;
       const abonos = confirmadas.filter(r => coincide({bus: r.busId}));
-      return { ...b, n, ingreso, costo, saldo: ingreso - costo, reservas: abonos.length, reservado: abonos.reduce((s, r) => s + (r.pago ?? 0), 0) };
+      const cupos = resumenCupos(lista.filter(r => r.busId === b.id));
+      return { ...b, ...cupos, n, ingreso, costo, saldo: ingreso - costo, reservas: abonos.length, reservado: abonos.reduce((s, r) => s + (r.pago ?? 0), 0) };
     })
     .filter((b) => (bus ? b.id === bus : b.activo || b.n || b.reservas || b.ingreso || b.costo))
     .sort((a, b) => b.saldo - a.saldo);

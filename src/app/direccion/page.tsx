@@ -1,4 +1,5 @@
 import { cambiarClave } from "./acciones";
+import { disponibilidad } from "@/lib/cupos";
 import { BotonEnviar, Campo, Formulario } from "@/components/ui/formularios";
 import Link from "next/link";
 import {
@@ -343,7 +344,7 @@ function Resumen({ d, c, periodo }: { d: Gerencia; c: Awaited<ReturnType<typeof 
       <section className="rgd-lower">
         <article className="rgd-panel">
           <div className="rgd-title">
-            <h2>Reservas por bus</h2>
+            <h2>Cupos y reservas por bus</h2>
             <Link href={url("flota")} prefetch={false}>
               Ver flota →
             </Link>
@@ -355,7 +356,7 @@ function Resumen({ d, c, periodo }: { d: Gerencia; c: Awaited<ReturnType<typeof 
           </p>
           {d.filas
             .filter((b) => b.id || b.reservas)
-            .sort((a, b) => b.reservas - a.reservas)
+            .sort((a, b) => b.ocupados - a.ocupados)
             .map((b) => (
               <div key={b.id} className="rgd-occupancy">
                 {b.id ? (
@@ -369,20 +370,20 @@ function Resumen({ d, c, periodo }: { d: Gerencia; c: Awaited<ReturnType<typeof 
                   <div className="rgd-track">
                     <i
                       style={{
-                        width: (b.capacidad ? Math.min(100, (100 * b.reservas) / b.capacidad) : 0) + "%",
-                        background: b.capacidad && b.reservas >= b.capacidad ? "#d97706" : undefined,
+                        width: (b.capacidad ? Math.min(100, (100 * b.ocupados) / b.capacidad) : 0) + "%",
+                        background: b.capacidad && b.ocupados >= b.capacidad ? "#d97706" : undefined,
                       }}
                     />
                   </div>
                   <small>
-                    {b.reservas} {b.capacidad ? "de " + b.capacidad + " plazas" : "· Sin capacidad registrada"}{" "}
-                    {b.capacidad && b.reservas >= b.capacidad ? "· Sin cupos" : ""}
+                    {b.id ? disponibilidad(b.ocupados, b.capacidad) : "Sin bus asignado"}
+                    <br />{b.reservas} pagadas · {b.acuerdos} con fecha de pago
                   </small>
                 </div>
                 <b>{pesos(b.reservado)}</b>
               </div>
             ))}
-          <p>Las reservas son acumuladas. Las del mes ya se incluyen en los cobros.</p>
+          <p>Cada alumno asignado ocupa un cupo aunque pague después. Los montos incluyen solo reservas pagadas.</p>
         </article>
         <article className="rgd-panel">
           <div className="rgd-title">

@@ -144,8 +144,9 @@ export function resumenEjecutivo(d: Gerencia, enc: Pick<Informe, "empresa" | "ge
     columnas: [
       { clave: "bus", titulo: "Bus" },
       { clave: "n", titulo: "Alumnos", tipo: "numero" },
+      { clave: "ocupados", titulo: "Asignados", tipo: "numero" },
       { clave: "capacidad", titulo: "Asientos", tipo: "numero" },
-      { clave: "reservas", titulo: "Reservas", tipo: "numero" },
+      { clave: "reservas", titulo: "Pagadas", tipo: "numero" },
       { clave: "reservado", titulo: "Reservado", tipo: "pesos" },
       { clave: "ingreso", titulo: "Cobros", tipo: "pesos" },
       { clave: "costo", titulo: "Salidas", tipo: "pesos" },
@@ -153,9 +154,10 @@ export function resumenEjecutivo(d: Gerencia, enc: Pick<Informe, "empresa" | "ge
     ],
     secciones: [
       {
-        filas: d.filas.map(({ numero: bus, n, capacidad, reservas, reservado, ingreso, costo, saldo }) => ({
+        filas: d.filas.map(({ numero: bus, n, ocupados, capacidad, reservas, reservado, ingreso, costo, saldo }) => ({
           bus,
           n,
+          ocupados,
           capacidad,
           reservas,
           reservado,
@@ -168,13 +170,15 @@ export function resumenEjecutivo(d: Gerencia, enc: Pick<Informe, "empresa" | "ge
     totalGeneral: {
       bus: "TOTAL",
       n: d.alumnos,
+      ocupados: d.filas.reduce((s, b) => s + b.ocupados, 0),
       reservas: d.confirmadas,
       reservado: d.reservado,
       ingreso: d.cobrado,
       costo: d.gasto,
       saldo: d.saldo,
     },
-    notas: ["El saldo considera cobros confirmados, gastos registrados, mantenciones y devoluciones realizadas."],
+    notas: [`Asignados para marzo ${d.temporada} incluye a los alumnos con reserva pendiente. Pagadas cuenta solo las reservas cobradas.`,
+      "El saldo considera cobros confirmados, gastos registrados, mantenciones y devoluciones realizadas."],
   };
 }
 export async function informeDireccion(tipo: string, mes: string, bus: number, q: string): Promise<Informe | null> {
