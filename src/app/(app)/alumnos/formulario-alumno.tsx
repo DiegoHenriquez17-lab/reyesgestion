@@ -2,6 +2,8 @@
 
 import { AreaTexto, BotonEnviar, Campo, Casilla, Formulario, Selector, type AccionFormulario } from "@/components/ui/formularios";
 import { ESTADOS_ALUMNO, ESTADO_ALUMNO_ETIQUETA } from "@/lib/constantes";
+import { useState } from "react";
+import { AvisoCupos, opcionesBus, type BusAsignable } from "../buses/aviso-cupos";
 
 type Valores = Record<string, string | number | null | undefined>;
 
@@ -14,13 +16,14 @@ export function FormularioAlumno({
   personaExistente = false,
 }: {
   accion: AccionFormulario;
-  buses: { id: number; numero: string }[];
+  buses: BusAsignable[];
   servicios: { id: number; nombre: string; tarifaReferencia: number | null }[];
   valores?: Valores;
   modo: "crear" | "editar";
   personaExistente?: boolean;
 }) {
   const v = (k: string) => (valores[k] ?? "") as string;
+  const [busId, setBusId] = useState(String(v("busId")));
   return (
     <Formulario accion={accion}>
       {(e) => (
@@ -47,12 +50,13 @@ export function FormularioAlumno({
                 etiqueta="Bus"
                 nombre="busId"
                 vacio="Sin bus asignado"
-                defaultValue={v("busId")}
-                opciones={buses.map((b) => ({ valor: b.id, texto: `Bus ${b.numero}` }))}
+                value={busId}
+                onChange={event => setBusId(event.target.value)}
+                opciones={opcionesBus(buses)}
                 errores={e}
               />
               <Selector
-                etiqueta="Servicio"
+                etiqueta="Recorrido / servicio"
                 nombre="servicioId"
                 vacio="Sin servicio"
                 defaultValue={v("servicioId")}
@@ -80,6 +84,7 @@ export function FormularioAlumno({
                 errores={e}
               />
             </div>
+            <AvisoCupos bus={buses.find(b => b.id === Number(busId))} />
             <AreaTexto etiqueta="Observaciones" nombre="observaciones" defaultValue={v("observaciones")} className="mt-3" />
           </fieldset>
 

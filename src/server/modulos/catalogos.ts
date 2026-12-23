@@ -3,24 +3,34 @@ import { and, asc, count, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/server/db";
 import { alumnos, buses, personas, servicios } from "@/server/db/schema";
 import { hoy } from "@/server/fechas";
-import { estadoAlumnoEn } from "./alumnos";
+import { estadoAlumnoEn, ocupaAsientoEn } from "./alumnos";
+import { periodoDeReserva } from "@/lib/reservas";
 import { auditar, type Contexto } from "@/server/auditoria";
 import { ErrorNegocio } from "@/server/errores";
 import { esquemaBus, esquemaServicio } from "@/lib/validaciones";
 
-export function busesConAlumnosActivos() {
+export function busesConAlumnosActivos(periodo?: string) {
   return db
     .select({ bus: buses, totalAlumnos: count(personas.id) })
     .from(buses)
-    .leftJoin(alumnos, and(eq(alumnos.busId, buses.id), isNull(alumnos.eliminadoEn), eq(estadoAlumnoEn(hoy()), "activo")))
+    .leftJoin(alumnos, and(eq(alumnos.busId, buses.id), isNull(alumnos.eliminadoEn),
+      periodo ? ocupaAsientoEn(periodo) : eq(estadoAlumnoEn(hoy()), "activo")))
     .leftJoin(personas, and(eq(personas.id, alumnos.personaId), isNull(personas.eliminadoEn)))
     .groupBy(buses.id);
 }
 
-export async function listarBuses(soloActivos = false) {
-  return busesConAlumnosActivos()
+export async function listarBuses(soloActivos = false, periodo?: string) {
+  return busesConAlumnosActivos(periodo)
     .where(and(isNull(buses.eliminadoEn), soloActivos ? eq(buses.activo, true) : undefined))
     .orderBy(sql`case when ${buses.numero} ~ '^[0-9]+$' then lpad(${buses.numero}, 6, '0') else ${buses.numero} end`);
+}
+
+export async function busesParaAsignar(soloActivos = false, periodo = periodoDeReserva(hoy())) {
+  const filas = await listarBuses(soloActivos, periodo);
+  return filas.map(({bus, totalAlumnos}) => ({
+    id: bus.id, numero: bus.numero, capacidad: bus.capacidad, activo: bus.activo,
+    ocupados: totalAlumnos, anio: periodo.slice(0, 4),
+  }));
 }
 
 export async function listarServicios(soloActivos = false) {

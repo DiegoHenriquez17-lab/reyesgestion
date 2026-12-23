@@ -77,8 +77,8 @@ const GENERADORES: Record<string, Generador> = {
       return [{...base(regla,"bus",id),clave:`${regla.codigo}:bus:${id}:${anio}`,
         nivel:b.ocupados>b.capacidad?"rojo" as const:"naranja" as const,
         titulo:`Bus ${b.numero} · Sin cupos para marzo ${anio}`,
-        detalle:`${b.ocupados} alumnos para ${b.capacidad} asientos. ${b.acuerdos} con pago acordado, ${b.revisar} por revisar y ${b.sinRegistro} sin registro de reserva. Revisa los turnos antes de asignar otro alumno.`,
-        enlace:`/informes/reservas?bus=${encodeURIComponent(b.numero)}&anio=${anio}`}];
+        detalle:`${b.ocupados} alumnos para ${b.capacidad} asientos. ${b.ocupados > b.capacidad ? `${b.ocupados - b.capacidad} sobre capacidad. ` : ""}${b.acuerdos} con pago acordado, ${b.revisar} por revisar y ${b.sinRegistro} sin registro de reserva. Revisa los turnos antes de cada viaje.`,
+        enlace:`/buses/${id}/reasignar`}];
     });
   },
   "pagos.reserva_pendiente": async (tx, regla, hoy) => {

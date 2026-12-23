@@ -1,4 +1,5 @@
 import "server-only";
+import { cerrarReasignaciones } from "./recordatorios";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { db, type DbOTx } from "@/server/db";
 import { alumnos, personas } from "@/server/db/schema";
@@ -74,6 +75,7 @@ export async function eliminarFichaAlumno(ctx: Contexto, id: number, motivo: str
     const protegida = await tieneHistorialAlumno(id, tx);
     if (protegida !== (modo === "archivar"))
       throw new ErrorNegocio("El historial cambió. Vuelve a abrir la ficha y revisa la operación.");
+    await cerrarReasignaciones(tx, ctx, id, "cancelado");
     if (protegida) {
       await tx.update(alumnos).set({ eliminadoEn: new Date() }).where(eq(alumnos.id, id));
     } else {

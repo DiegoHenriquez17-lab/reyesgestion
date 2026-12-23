@@ -29,6 +29,7 @@ import {
   type DatosResponsable,
 } from "@/lib/validaciones";
 import { normalizarTexto } from "@/lib/texto";
+import { cerrarReasignaciones } from "./recordatorios";
 import { nombreCompleto } from "@/lib/formato";
 import type { EstadoAlumno } from "@/lib/constantes";
 import { actualizarPersona, crearPersona, obtenerOCrearPersona, obtenerPersona } from "./personas";
@@ -40,12 +41,17 @@ export function estadoAlumnoEn(fecha: string) {
   return sql<EstadoAlumno>`case when ${alumnos.continua2027} is false then 'retirado' else ${alumnos.estado} end`;
 }
 
+export function ocupaAsientoEn(periodo: string) {
+  return and(eq(estadoAlumnoEn(periodo), "activo"), or(isNull(alumnos.fechaRetiro), gte(alumnos.fechaRetiro, periodo)))!;
+}
+
 export async function registrarContinuidad2027(ctx: Contexto, id: number, continua: boolean) {
   return db.transaction(async (tx) => {
     const [antes] = await tx.select().from(alumnos).where(and(eq(alumnos.id, id), isNull(alumnos.eliminadoEn))).for("update");
     if (!antes) throw new ErrorNegocio("El alumno no existe.");
     if (antes.continua2027 === continua) return;
     await tx.update(alumnos).set({ continua2027: continua }).where(eq(alumnos.id, id));
+    if (!continua) await cerrarReasignaciones(tx, ctx, id, "cancelado");
     await auditar(tx, ctx, {
       accion: "continuidad_2027", entidad: "alumno", entidadId: id, resumen: continua ? "Continúa en 2027" : "No continúa en 2027",
       antes: { continua2027: antes.continua2027 }, despues: { continua2027: continua },
@@ -163,6 +169,11 @@ export async function actualizarAlumno(ctx: Contexto, id: number, entrada: unkno
     return actual;
   }
   const [nuevo] = await tx.update(alumnos).set(datos).where(eq(alumnos.id, id)).returning();
+  if (nuevo.estado !== "activo" || !nuevo.busId) {
+    await cerrarReasignaciones(tx, ctx, id, "cancelado");
+  } else if (nuevo.busId !== actual.busId || nuevo.servicioId !== actual.servicioId) {
+    await cerrarReasignaciones(tx, ctx, id, "hecho");
+  }
   const tarifa = sincronizar || nuevo.tarifaMensual !== actual.tarifaMensual;
   const dia = nuevo.diaVencimiento !== actual.diaVencimiento;
   if (tarifa || dia) await ajustarCuotas(tx, ctx, nuevo, tarifa, dia, motivo);

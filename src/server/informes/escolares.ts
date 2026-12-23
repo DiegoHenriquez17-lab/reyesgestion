@@ -5,7 +5,7 @@ import { acuerdosReserva, alumnos, buses, importaciones, importacionFilas, pagos
 import { leerConfig } from "@/server/configuracion";
 import { hoy } from "@/server/fechas";
 import { entorno } from "@/server/entorno";
-import { estadoAlumnoEn, INICIO_CONTINUIDAD_2027 } from "@/server/modulos/alumnos";
+import { estadoAlumnoEn, INICIO_CONTINUIDAD_2027, ocupaAsientoEn } from "@/server/modulos/alumnos";
 import { formatearFecha, formatearFechaHora, formatearPesos, nombreCompleto } from "@/lib/formato";
 import { finDeMes, semanaDeAsistencia } from "@/lib/fechas";
 import { describirDiaSinClases, diaCorto, diasHabiles, leerDiasSinClases, TIPO_DIA_SIN_CLASES } from "@/lib/calendario";
@@ -103,9 +103,8 @@ export async function listarReservasYObservaciones(temporada: number, tx: DbOTx 
       apellidos: personas.apellidos,
       bus: buses.numero,
       // Una reserva histórica puede seguir en caja aunque el alumno ya no viaje.
-      ocupaCupo: sql<boolean>`${estadoAlumnoEn(periodo)} = 'activo'
-        and ${buses.id} is not null and ${buses.eliminadoEn} is null
-        and (${alumnos.fechaRetiro} is null or ${alumnos.fechaRetiro} >= ${periodo}::date)`,
+      ocupaCupo: sql<boolean>`${ocupaAsientoEn(periodo)}
+        and ${buses.id} is not null and ${buses.eliminadoEn} is null`,
       fechaAcuerdo: acuerdosReserva.fecha,
       montoAcuerdo: acuerdosReserva.monto,
       notaAcuerdo: acuerdosReserva.observaciones,

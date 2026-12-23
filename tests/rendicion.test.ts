@@ -57,6 +57,60 @@ test("un acuerdo ocupa plaza, genera alerta al llenar el bus y no aumenta la caj
   }), err => err === fin);
 });
 
+test("el exceso permite guardar, dejar un único pendiente y reasignar sin perder el acuerdo", async () => {
+  const url = new URL(process.env.DATABASE_URL || "postgres://sin-base");
+  assert.equal(url.hostname, "127.0.0.1");
+  assert.match(url.pathname, /^\/reyes_gerencia_\d+$/);
+  const { db, schema: { buses, recordatorios, reglasAlerta } } = await import("@/server/db");
+  const { contextoSistema: ctx } = await import("@/server/auditoria");
+  const { crearAlumno } = await import("@/server/modulos/alumnos");
+  const { gestionarTurno } = await import("@/server/modulos/reasignacion");
+  const { reasignacionPendiente } = await import("@/server/modulos/recordatorios");
+  const { esquemaPersona } = await import("@/lib/validaciones");
+  const { periodoDeReserva } = await import("@/lib/reservas");
+  const { hoy } = await import("@/server/fechas");
+  const { generadorDe } = await import("@/server/alertas/generadores");
+  const { programarReserva, datosReserva } = await import("@/server/modulos/acuerdos-reserva");
+  const { listarReservasYObservaciones } = await import("@/server/informes/escolares");
+  const { and, eq } = await import("drizzle-orm");
+  const periodo = periodoDeReserva(hoy());
+  const fin = new Error("fin de prueba");
+  await assert.rejects(db.transaction(async tx => {
+    const [uno, dos] = await tx.insert(buses).values([1, 2].map(() => ({
+      numero: randomUUID().slice(0, 8), capacidad: 1,
+    }))).returning();
+    const crear = (busId: number) => crearAlumno(ctx, {
+      persona: esquemaPersona.parse({ nombres: "Demostración " + randomUUID() }),
+      alumno: { tarifaMensual: 100000, busId },
+    }, tx);
+    await crear(uno.id);
+    await crear(dos.id);
+    const a = await crear(uno.id);
+    const origen = { busId: uno.id, alumnoId: a.id, servicioId: null, periodo };
+    const marcar = () => gestionarTurno(ctx, { ...origen, accion: "marcar" }, tx);
+    const pendientes = () => tx.$count(recordatorios, and(reasignacionPendiente, eq(recordatorios.entidadId, a.id)));
+    await programarReserva(tx, ctx, a.id, periodo, await datosReserva(a.id, periodo, tx),
+      { fecha: periodo, monto: 30000, observaciones: "", motivo: "Demo" });
+    await marcar();
+    await marcar();
+    assert.equal(await pendientes(), 1);
+    const [regla] = await tx.select().from(reglasAlerta).where(eq(reglasAlerta.codigo, "buses.sin_cupos"));
+    const alerta = async (id: number) => (await generadorDe(regla.codigo)!(tx, regla, hoy())).find(x => x.entidadId === id);
+    assert.equal((await alerta(uno.id))?.nivel, "rojo");
+    assert.equal((await alerta(uno.id))?.enlace, `/buses/${uno.id}/reasignar`);
+    await gestionarTurno(ctx, { ...origen, accion: "mover", destino: { busId: dos.id, servicioId: null } }, tx);
+    assert.equal(await pendientes(), 0);
+    assert.equal((await alerta(uno.id))?.nivel, "naranja");
+    assert.equal((await alerta(dos.id))?.nivel, "rojo");
+    await assert.rejects(marcar(), /asignación cambió/);
+    const ficha = (await listarReservasYObservaciones(Number(periodo.slice(0, 4)), tx, dos.id)).find(x => x.id === a.id);
+    assert.equal(ficha?.fechaAcuerdo, periodo);
+    assert.equal(ficha?.montoAcuerdo, 30000);
+    assert.equal(ficha?.programada, true);
+    throw fin;
+  }), err => err === fin);
+});
+
 test("rendición por bus y medio, sin confundir compromisos con dinero recibido", () => {
   const filas = [
     { bus: "17", medio: "Efectivo", monto: 30000 },

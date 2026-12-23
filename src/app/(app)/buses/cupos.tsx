@@ -5,7 +5,7 @@ import type { CuposBus as Datos } from "@/server/informes/escolares";
 
 export function CuposBus({ anio, bus, datos }: {
   anio: number;
-  bus: { numero: string; capacidad: number | null };
+  bus: { id: number; numero: string; capacidad: number | null };
   datos?: Datos;
 }) {
   const n = datos?.ocupados ?? 0;
@@ -25,6 +25,9 @@ export function CuposBus({ anio, bus, datos }: {
           {datos?.sinRegistro ?? 0} sin reserva registrada
         </Link>
       </div>
+      <Link href={`/buses/${bus.id}/reasignar`} className={lleno ? "mt-2 inline-block rounded-lg bg-amber-100 px-3 py-2 font-semibold text-amber-950 hover:bg-amber-200" : "enlace inline-block py-1"}>
+        Revisar turnos y reasignar
+      </Link>
     </div>
   );
 }
